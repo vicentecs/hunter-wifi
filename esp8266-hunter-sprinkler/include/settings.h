@@ -19,6 +19,13 @@ struct Settings {
   char apPass[64];
   // Set by "Reiniciar para configurar o Wi-Fi"; cleared as the portal opens.
   bool portalOnBoot;
+  // 1 = watering suspended by the sensor relay (relay.h). Added after the
+  // first release: older data has anything here, so only 1 means suspended.
+  uint8_t sensorSuspend;
+  // Accessories this unit has (Ajustes), on the pins the board's build sets:
+  // 1 = sensor relay present, 1 = DHT11 present. Same rule: only 1 means yes.
+  uint8_t relayEnable;
+  uint8_t dhtEnable;
 };
 
 extern Settings settings;

@@ -72,6 +72,8 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
 .dock div{max-width:720px;margin:0 auto;display:flex;gap:8px}
 .dock .block{flex:1}
 .dock #stop1{flex:none;width:auto;padding:0 18px}
+.sen.off{background:#fbeeee;border-color:#f0cfd0}.sen.off #sen-state{color:var(--negative);font-weight:600}
+.clim{display:flex;gap:24px;align-items:baseline;flex-wrap:wrap}.clim b{font-size:26px;font-weight:600;letter-spacing:-.01em}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .check{display:flex;gap:10px;align-items:center;margin:0 0 14px;cursor:pointer}
 .check input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
@@ -115,6 +117,18 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
     <p class="note" id="st-note"></p>
   </section>
 
+  <section class="card" id="cl" aria-labelledby="cl-h" hidden>
+    <div class="head"><h2 id="cl-h">Ambiente</h2><span id="cl-age"></span></div>
+    <div class="clim"><span><b id="cl-t">–</b> temperatura</span><span><b id="cl-h2">–</b> umidade</span></div>
+  </section>
+
+  <section class="card sen" id="sen" aria-labelledby="sen-h" hidden>
+    <div class="head"><h2 id="sen-h">Irrigação do controlador</h2><span id="sen-state"></span></div>
+    <div class="row"><p id="sen-line" style="flex:1;min-width:200px;margin:0"></p>
+      <button class="btn" id="sen-go"></button></div>
+    <p class="note">Pelo relé na entrada de sensor do Hunter, com a chave do sensor em Ativo. Se o ESP ficar sem energia, o controlador volta a regar normalmente.</p>
+  </section>
+
   <section class="card" aria-labelledby="z-h">
     <div class="head"><h2 id="z-h">Zonas</h2><span id="z-count"></span></div>
     <label class="lbl" id="d-lbl">Tempo de rega</label>
@@ -155,6 +169,13 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
     <p class="note">Ex.: Gramado frente, Horta, Gotejamento fundos. Nomes e quantidades ficam salvos neste navegador.</p>
   </section>
 
+  <section class="card" id="hw" aria-labelledby="hw-h" hidden>
+    <div class="head"><h2 id="hw-h">Acessórios deste ESP</h2></div>
+    <label class="check" id="hw-relay-row" hidden><input type="checkbox" id="hw-relay"> <span id="hw-relay-lbl"></span></label>
+    <label class="check" id="hw-dht-row" hidden><input type="checkbox" id="hw-dht"> <span id="hw-dht-lbl"></span></label>
+    <p class="note">Marque só o que está ligado nesta placa. Desmarcar o relé também libera a irrigação.</p>
+  </section>
+
   <section class="card" aria-labelledby="n-h">
     <div class="head"><h2 id="n-h">Rede</h2></div>
     <p class="netline" id="n-line">Lendo a configuração do ESP…</p>
@@ -178,6 +199,7 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
       <div class="field"><label for="m-pass">Senha</label><input type="password" id="m-pass" maxlength="63" autocomplete="new-password"></div>
     </div>
     <label class="check" id="m-clear-row" hidden><input type="checkbox" id="m-clear"> Remover a senha salva</label>
+    <p class="note">Rede local: IP do broker, porta 1883. Pela internet (túnel): <code>ws://host/</code> no servidor e porta 80.</p>
     <button class="btn primary" id="m-save">Salvar MQTT</button>
     <p class="note" id="m-topics"></p>
   </section>
@@ -313,7 +335,7 @@ $('names').addEventListener('input',function(e){var n=e.target.dataset.n,v=e.tar
 function post(url,data){return fetch(url,{method:'POST',body:new URLSearchParams(data)})
   .then(function(r){if(r.ok)return r;return r.text().then(function(t){throw new Error(t||r.status)})})}
 function loadNet(){fetch('/api/config',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(c){
-  var w=c.wifi,ap=c.ap,m=c.mqtt;showDevice(c.device);
+  var w=c.wifi,ap=c.ap,m=c.mqtt;showDevice(c.device);showRelay(c.relay);showClimate(c.sensor);showHw(c.hw);
   $('n-line').textContent=w.connected?('Conectado a '+w.ssid+' · '+w.ip+' · sinal '+w.rssi+' dBm'):
     ap.active?((w.ssid?'Sem a rede '+w.ssid+'. ':'Nenhuma rede configurada. ')+'Rede própria ativa: '+ap.ssid+', página em '+ap.ip+'.'):'Sem rede.';
   $('ap-note').textContent='Vale para a rede própria ('+ap.ssid+', aberta sozinha quando a rede da casa cai) e para o portal '+ap.portal+'. De 8 a 63 caracteres.';
@@ -339,6 +361,38 @@ $('m-save').addEventListener('click',function(){var b=this;b.disabled=true;
     user:$('m-user').value,pass:$('m-pass').value,clear_pass:$('m-clear').checked?'1':'0'})
   .then(function(){toast('MQTT salvo');setTimeout(loadNet,3000)})
   .catch(function(e){toast('Não salvou: '+e.message,true)}).then(function(){b.disabled=false})});
+
+/* accessories this unit has: decided per ESP, saved on it */
+function showHw(h){if(!h||(!h.relayPin&&!h.dhtPin))return;$('hw').hidden=false;
+  $('hw-relay-row').hidden=!h.relayPin;$('hw-relay').checked=h.relay;
+  $('hw-relay-lbl').textContent='Relé no '+h.relayPin+', ligado à entrada de sensor do Hunter';
+  $('hw-dht-row').hidden=!h.dhtPin;$('hw-dht').checked=h.dht;
+  $('hw-dht-lbl').textContent='Sensor DHT11 ou DHT22 no '+h.dhtPin+' (temperatura e umidade)'}
+['relay','dht'].forEach(function(k){$('hw-'+k).addEventListener('change',function(){var b=this,d={};d[k]=b.checked?'1':'0';
+  b.disabled=true;post('/api/config/hw',d).then(function(){toast('Salvo neste ESP');
+    if(k==='relay'){$('sen').hidden=!b.checked;showRelay({available:b.checked,suspended:false})}
+    else{$('cl').hidden=!b.checked;showClimate({available:b.checked})}})
+  .catch(function(e){b.checked=!b.checked;toast('Não salvou: '+e.message,true)}).then(function(){b.disabled=false})})});
+
+/* DHT next to the controller; the ESP reads it every minute */
+function showClimate(c){if(!c||!c.available)return;$('cl').hidden=false;
+  if(c.temp===undefined){$('cl-age').textContent=c.failures>2?'sem resposta do sensor':'aguardando a primeira leitura';return}
+  $('cl-t').textContent=c.temp.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+' °C';
+  $('cl-h2').textContent=Math.round(c.hum)+' %';
+  $('cl-age').textContent=c.failures>2?'sem resposta do sensor desde '+Math.round(c.age/60)+' min':c.age<90?'agora há pouco':'lido há '+Math.round(c.age/60)+' min'}
+setInterval(function(){if($('cl').hidden||document.hidden)return;
+  fetch('/api/sensor',{cache:'no-store'}).then(function(r){return r.json()}).then(showClimate).catch(function(){})},30000);
+
+/* sensor relay: suspends the controller's own watering, schedules included */
+var senOn=false;
+function showRelay(s){if(!s||!s.available)return;senOn=s.suspended;$('sen').hidden=false;
+  $('sen').classList.toggle('off',senOn);$('sen-state').textContent=senOn?'suspensa':'liberada';
+  $('sen-line').textContent=senOn?'O controlador não rega, nem pelos programas dele, até você liberar.':'O controlador segue os próprios programas.';
+  $('sen-go').textContent=senOn?'Liberar irrigação':'Suspender irrigação';$('sen-go').className=senOn?'btn primary':'btn'}
+$('sen-go').addEventListener('click',function(){var b=this;b.disabled=true;
+  post('/api/relay',{suspend:senOn?'0':'1'}).then(function(r){return r.json()}).then(function(j){
+    showRelay({available:true,suspended:j.suspended});toast(j.suspended?'Irrigação suspensa':'Irrigação liberada')})
+  .catch(function(e){toast('Não mudou: '+e.message,true)}).then(function(){b.disabled=false})});
 
 /* update */
 var kind='fw';
@@ -378,7 +432,7 @@ function send(f,b){
 /* first paint; old addresses (/zone, /program, /update) land here with a hash */
 renderDur();renderZones();renderProgs();paint();route();
 /* the serial in the header: which controller this page belongs to */
-if(location.hash!=='#ajustes')fetch('/api/config',{cache:'no-store'}).then(function(r){return r.json()}).then(function(c){showDevice(c.device)}).catch(function(){});
+if(location.hash!=='#ajustes')fetch('/api/config',{cache:'no-store'}).then(function(r){return r.json()}).then(function(c){showDevice(c.device);showRelay(c.relay);showClimate(c.sensor)}).catch(function(){});
 })();
 </script>
 </body>

@@ -8,6 +8,8 @@
 #include <device.h>
 #include <mqtt.h>
 #include <ota.h>
+#include <relay.h>
+#include <sensor.h>
 #include <settings.h>
 #include <web_server.h>
 #include <web_server_config.h>
@@ -27,13 +29,56 @@ static bool allowPost(AsyncWebServerRequest *request) {
   return true;
 }
 
+/** Pin name printed on a D1 mini ("D1"), or "GPIOn" for other boards. */
+static String pinName(int gpio) {
+  static const int8_t dPins[] = {16, 5, 4, 0, 2, 14, 12, 13, 15};
+  for (unsigned i = 0; i < sizeof(dPins); i++) {
+    if (dPins[i] == gpio) {
+      return "D" + String(i);
+    }
+  }
+  return "GPIO" + String(gpio);
+}
+
+/** "hw": which accessories this board can take (pin, or null) and which this
+ * unit has. */
+static void addHardware(JsonDocument &doc) {
+  JsonObject hw = doc.createNestedObject("hw");
+  if (relayPin() >= 0) {
+    hw["relayPin"] = pinName(relayPin());
+  } else {
+    hw["relayPin"] = nullptr;
+  }
+  if (sensorPin() >= 0) {
+    hw["dhtPin"] = pinName(sensorPin());
+  } else {
+    hw["dhtPin"] = nullptr;
+  }
+  hw["relay"] = relayAvailable();
+  hw["dht"] = sensorAvailable();
+}
+
+/** GET /api/sensor: just the temperature and humidity, for the page to
+ * refresh. */
+static void getSensor(AsyncWebServerRequest *request) {
+  StaticJsonDocument<256> doc;
+  sensorToJson(doc.to<JsonObject>());
+  String body;
+  serializeJson(doc["sensor"], body);
+  request->send(200, "application/json", body);
+}
+
 /** GET /api/config */
 static void getConfig(AsyncWebServerRequest *request) {
-  DynamicJsonDocument doc(896);
+  DynamicJsonDocument doc(1536);
   JsonObject device = doc.createNestedObject("device");
   device["serial"] = deviceSerial();
   device["hostname"] = deviceHostname();
   device["topic"] = "hunter/" + deviceSerial();
+  // Free heap and the largest free block: TLS needs ~17 KB in one piece.
+  device["heap"] = ESP.getFreeHeap();
+  device["heapMaxBlock"] = ESP.getMaxFreeBlockSize();
+  sensorToJson(doc.as<JsonObject>());
   JsonObject wifi = doc.createNestedObject("wifi");
   wifi["ssid"] = WiFi.SSID();
   wifi["connected"] = WiFi.status() == WL_CONNECTED;
@@ -53,6 +98,10 @@ static void getConfig(AsyncWebServerRequest *request) {
   mqtt["user"] = settings.mqttUser;
   mqtt["hasPassword"] = settings.mqttPass[0] != '\0';
   mqtt["connected"] = client.connected();
+  JsonObject relay = doc.createNestedObject("relay");
+  relay["available"] = relayAvailable();
+  relay["suspended"] = relaySuspended();
+  addHardware(doc);
   String body;
   serializeJson(doc, body);
   request->send(200, "application/json", body);
@@ -124,7 +173,58 @@ static void postPortal(AsyncWebServerRequest *request) {
   requestReboot();
 }
 
+/** POST /api/relay: suspend=1 opens the Hunter's sensor loop (watering
+ * suspended), suspend=0 closes it. Answers the new state. */
+static void postRelay(AsyncWebServerRequest *request) {
+  if (!allowPost(request)) {
+    return;
+  }
+  if (!relayAvailable()) {
+    request->send(404, "text/plain", "Este ESP não tem relé de sensor.");
+    return;
+  }
+  String v = postParam(request, "suspend");
+  if (v != "0" && v != "1") {
+    request->send(400, "text/plain", "suspend: 0 ou 1.");
+    return;
+  }
+  relaySetSuspended(v == "1");
+  mqttPublishRelayState();
+  request->send(200, "application/json",
+                relaySuspended() ? "{\"suspended\":true}" : "{\"suspended\":false}");
+}
+
+/** POST /api/config/hw: relay=0|1, dht=0|1 (each optional). Which
+ * accessories this unit has; only for pins the board's build sets. */
+static void postHardware(AsyncWebServerRequest *request) {
+  if (!allowPost(request)) {
+    return;
+  }
+  String relay = postParam(request, "relay");
+  String dht = postParam(request, "dht");
+  if ((relay.length() && relay != "0" && relay != "1") ||
+      (dht.length() && dht != "0" && dht != "1")) {
+    request->send(400, "text/plain", "relay e dht: 0 ou 1.");
+    return;
+  }
+  if ((relay == "1" && relayPin() < 0) || (dht == "1" && sensorPin() < 0)) {
+    request->send(400, "text/plain", "Esta placa não tem pino para esse acessório.");
+    return;
+  }
+  if (relay.length() && (relay == "1") != relayAvailable()) {
+    relaySetEnabled(relay == "1");
+    mqttPublishRelayState();
+  }
+  if (dht.length() && (dht == "1") != sensorAvailable()) {
+    sensorSetEnabled(dht == "1");
+  }
+  request->send(200, "application/json", "{\"saved\":true}");
+}
+
 void setup_ConfigRoutes() {
+  server.on("/api/config/hw", HTTP_POST, postHardware);
+  server.on("/api/relay", HTTP_POST, postRelay);
+  server.on("/api/sensor", HTTP_GET, getSensor);
   server.on("/api/config/mqtt", HTTP_POST, postMqtt);
   server.on("/api/config/ap", HTTP_POST, postAp);
   server.on("/api/config/portal", HTTP_POST, postPortal);

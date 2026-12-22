@@ -14,7 +14,7 @@ hunter/device_hostname/result --> will publish the same result json as the [rest
 
 ## Endpoint to start and stop a zone
 
-hunter/device_hostname/zone/XXX --> commands the zone with json payload to be published by the user ( {"action": "start","time": "1"} -- {"action": "stop"} )
+hunter/device_hostname/zone/XXX --> commands the zone with json payload to be published by the user ( {"action": "start","time": 1} -- {"action": "stop"} ). `time` must be a number (1-240 minutes): a quoted "1" is ignored by the firmware.
 
 ## Endpoint to start a program
 
