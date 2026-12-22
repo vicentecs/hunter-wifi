@@ -7,6 +7,7 @@
 #include <device.h>
 #include <mqtt.h>
 #include <relay.h>
+#include <climate.h>
 #include <ota.h>
 #include <settings.h>
 #include <web_server.h>
@@ -51,6 +52,9 @@ void loop() {
   // reboot both run from loop().
   wifiLoop();
   mqttLoop();
+  if (climateLoop()) {
+    mqttPublishClimate();
+  }
   MDNS.update();
   otaLoop();
 }

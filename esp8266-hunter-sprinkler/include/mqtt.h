@@ -21,6 +21,7 @@ void mqtt_connect(const char *MQTT_USER, const char *MQTT_PASSWORD);
 void mqttApplySettings();
 void mqttLoop();
 void mqttPublishSensorState();
+void mqttPublishClimate();
 void mqttPublishResult(const char *toSend);
 void mqtt_subscribe_topics ();
 void mqtt_callback(char* topic, byte* payload, unsigned int length);

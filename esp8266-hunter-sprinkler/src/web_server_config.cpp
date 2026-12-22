@@ -9,6 +9,7 @@
 #include <mqtt.h>
 #include <ota.h>
 #include <relay.h>
+#include <climate.h>
 #include <settings.h>
 #include <web_server.h>
 #include <web_server_config.h>
@@ -28,9 +29,61 @@ static bool allowPost(AsyncWebServerRequest *request) {
   return true;
 }
 
+/** Pin name printed on a D1 mini ("D1"), or "GPIOn" for other boards. */
+static String pinName(int gpio) {
+  static const int8_t dPins[] = {16, 5, 4, 0, 2, 14, 12, 13, 15};
+  for (unsigned i = 0; i < sizeof(dPins); i++) {
+    if (dPins[i] == gpio) {
+      return "D" + String(i);
+    }
+  }
+  return "GPIO" + String(gpio);
+}
+
+/** "hw": which accessories this board can take (pin, or null) and which this
+ * unit has. */
+static void addHardware(JsonDocument &doc) {
+  JsonObject hw = doc.createNestedObject("hw");
+  if (relayPin() >= 0) {
+    hw["relayPin"] = pinName(relayPin());
+  } else {
+    hw["relayPin"] = nullptr;
+  }
+  if (climatePin() >= 0) {
+    hw["dhtPin"] = pinName(climatePin());
+  } else {
+    hw["dhtPin"] = nullptr;
+  }
+  hw["relay"] = relayAvailable();
+  hw["dht"] = climateAvailable();
+}
+
+/** "climate": {available, temperature, humidity, age (s)}; values only after
+ * the first good reading. */
+static void addClimate(JsonDocument &doc) {
+  JsonObject climate = doc.createNestedObject("climate");
+  climate["available"] = climateAvailable();
+  const ClimateReading &c = climateLast();
+  if (c.valid) {
+    climate["temperature"] = round(c.temperature * 10) / 10.0;
+    climate["humidity"] = round(c.humidity);
+    climate["age"] = (millis() - c.at) / 1000;
+  }
+}
+
+/** GET /api/climate: just the DHT11 reading, for the page to refresh. */
+static void getClimate(AsyncWebServerRequest *request) {
+  StaticJsonDocument<192> doc;
+  addClimate(doc);
+  addHardware(doc);
+  String body;
+  serializeJson(doc["climate"], body);
+  request->send(200, "application/json", body);
+}
+
 /** GET /api/config */
 static void getConfig(AsyncWebServerRequest *request) {
-  DynamicJsonDocument doc(1024);
+  DynamicJsonDocument doc(1280);
   JsonObject device = doc.createNestedObject("device");
   device["serial"] = deviceSerial();
   device["hostname"] = deviceHostname();
@@ -57,6 +110,7 @@ static void getConfig(AsyncWebServerRequest *request) {
   JsonObject sensor = doc.createNestedObject("sensor");
   sensor["available"] = relayAvailable();
   sensor["suspended"] = relaySuspended();
+  addClimate(doc);
   String body;
   serializeJson(doc, body);
   request->send(200, "application/json", body);
@@ -149,8 +203,37 @@ static void postSensor(AsyncWebServerRequest *request) {
                 relaySuspended() ? "{\"suspended\":true}" : "{\"suspended\":false}");
 }
 
+/** POST /api/config/hw: relay=0|1, dht=0|1 (each optional). Which
+ * accessories this unit has; only for pins the board's build sets. */
+static void postHardware(AsyncWebServerRequest *request) {
+  if (!allowPost(request)) {
+    return;
+  }
+  String relay = postParam(request, "relay");
+  String dht = postParam(request, "dht");
+  if ((relay.length() && relay != "0" && relay != "1") ||
+      (dht.length() && dht != "0" && dht != "1")) {
+    request->send(400, "text/plain", "relay e dht: 0 ou 1.");
+    return;
+  }
+  if ((relay == "1" && relayPin() < 0) || (dht == "1" && climatePin() < 0)) {
+    request->send(400, "text/plain", "Esta placa não tem pino para esse acessório.");
+    return;
+  }
+  if (relay.length() && (relay == "1") != relayAvailable()) {
+    relaySetEnabled(relay == "1");
+    mqttPublishSensorState();
+  }
+  if (dht.length() && (dht == "1") != climateAvailable()) {
+    climateSetEnabled(dht == "1");
+  }
+  request->send(200, "application/json", "{\"saved\":true}");
+}
+
 void setup_ConfigRoutes() {
+  server.on("/api/config/hw", HTTP_POST, postHardware);
   server.on("/api/sensor", HTTP_POST, postSensor);
+  server.on("/api/climate", HTTP_GET, getClimate);
   server.on("/api/config/mqtt", HTTP_POST, postMqtt);
   server.on("/api/config/ap", HTTP_POST, postAp);
   server.on("/api/config/portal", HTTP_POST, postPortal);

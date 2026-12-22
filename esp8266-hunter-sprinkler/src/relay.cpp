@@ -13,22 +13,32 @@
 #define RELAY_OFF LOW
 #endif
 
-static void relayWrite(bool on) { digitalWrite(RELAY_PIN, on ? RELAY_ON : RELAY_OFF); }
+int relayPin() { return RELAY_PIN; }
 
-bool relayAvailable() { return true; }
-
-void relaySetup() {
-  relayWrite(false);
-  pinMode(RELAY_PIN, OUTPUT);
-  relayWrite(relaySuspended());
-  Serial.printf("Sensor relay on GPIO%d: %s\n", RELAY_PIN,
-                relaySuspended() ? "watering suspended" : "watering allowed");
+/** Drives the pin only while the relay is enabled in Ajustes; otherwise the
+ * pin is left as an input, free for whatever else is wired there. */
+static void relayApply() {
+  if (relayAvailable()) {
+    digitalWrite(RELAY_PIN, relaySuspended() ? RELAY_ON : RELAY_OFF);
+    pinMode(RELAY_PIN, OUTPUT);
+  } else {
+    pinMode(RELAY_PIN, INPUT);
+  }
 }
 #else
-static void relayWrite(bool) {}
-bool relayAvailable() { return false; }
-void relaySetup() {}
+int relayPin() { return -1; }
+static void relayApply() {}
 #endif
+
+bool relayAvailable() { return relayPin() >= 0 && settings.relayEnable == 1; }
+
+void relaySetup() {
+  relayApply();
+  if (relayAvailable()) {
+    Serial.printf("Sensor relay on GPIO%d: %s\n", relayPin(),
+                  relaySuspended() ? "watering suspended" : "watering allowed");
+  }
+}
 
 bool relaySuspended() { return relayAvailable() && settings.sensorSuspend == 1; }
 
@@ -38,7 +48,17 @@ void relaySetSuspended(bool on) {
   }
   settings.sensorSuspend = on ? 1 : 0;
   settingsSave();
-  relayWrite(on);
+  relayApply();
   Serial.println(on ? "Watering suspended (sensor relay on)"
                     : "Watering resumed (sensor relay off)");
+}
+
+void relaySetEnabled(bool on) {
+  settings.relayEnable = on ? 1 : 0;
+  // Removing the relay must never leave the controller suspended.
+  if (!on) {
+    settings.sensorSuspend = 0;
+  }
+  settingsSave();
+  relayApply();
 }

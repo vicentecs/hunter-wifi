@@ -36,14 +36,17 @@ Não existe mais nome fixo (`X-CORE` saiu). Cada ESP se identifica pelo **serial
 - **MQTT sem travar:** `mqttLoop()` só tenta com o Wi-Fi da casa conectado, a cada 10 s, com espera de conexão de 1 s (`espClient.setTimeout`). Prefira o servidor por IP: resolução de nome pode demorar mais. Testado na placa com o broker fora do ar: a página seguiu respondendo em ~0,1 s.
 - Testado na placa: portal (abre com senha, fecha em 5 min, volta à AVNET) e configuração do MQTT. **Não testado:** a rede própria abrindo com a rede da casa fora do ar.
 
-## Relé de sensor (`relay.cpp`, só com `-DRELAY_PIN`)
+## Acessórios: relé de sensor e DHT11 (`relay.cpp`, `climate.cpp`)
 
-- Para suspender a irrigação do Hunter à distância, inclusive os programas dele: um relé na entrada de sensor (bornes SEN). Contatos **COM e NC** no laço do sensor (no lugar do jumper, ou em série com um sensor de chuva). Relé desligado = laço fechado = rega normal; ligado = laço aberto = suspensa. A chave do sensor no Hunter precisa estar em **Ativo**.
-- À prova de falha: sem energia ou reiniciando, o relé fica desligado e o Hunter rega normalmente. O estado escolhido fica na EEPROM (`settings.sensorSuspend`, só `1` vale suspenso, porque dados antigos têm lixo ali) e volta no boot.
-- Placa: **Wemos D1 mini** (env `d1_mini`, `-DRELAY_PIN=5`: D1, onde fica o Relay Shield; módulo que liga em nível baixo: `-DRELAY_ACTIVE_LOW`). REM no D0 (GPIO16, padrão). O ESP-01 não tem pino livre e compila sem relé.
-- API: `POST /api/sensor` com `suspend=1|0` (403 de outro site, 404 sem relé); estado em `GET /api/config` → `sensor{available, suspended}`. MQTT: `{"action":"suspend"}` ou `"resume"` em `hunter/<serial>/sensor`; o estado sai retido em `hunter/<serial>/sensor/state` (`suspended`/`active`) a cada mudança e conexão.
-- Página: cartão "Irrigação do controlador" na aba Regar, só quando o ESP tem relé.
-- Testado só com o servidor simulado. **Falta:** placa real, e ver se o Hunter também bloqueia a rega manual pelo REM com o sensor aberto (varia por modelo).
+- **Cada ESP pode ter nenhum, um ou os dois.** O build só diz em que pino cada um ficaria (`-DRELAY_PIN`, `-DDHT_PIN`); quem tem o quê é marcado em **Ajustes → Acessórios deste ESP** e fica na EEPROM (`relayEnable`, `dhtEnable`). Desmarcado, o pino fica como entrada e nada aparece na página. O ESP-01 não tem pinos livres: o cartão de acessórios nem aparece.
+- **D1 mini (env `d1_mini`):** relé no **D1** (GPIO5, o Relay Shield), DHT11 no **D4** (GPIO2), REM do Hunter no D0 (GPIO16). Módulo de relé que liga em nível baixo: `-DRELAY_ACTIVE_LOW`.
+- Campos novos da `Settings` foram acrescentados no fim, sem trocar `SETTINGS_MAGIC` (para não apagar o MQTT de quem atualiza): dados antigos têm lixo ali, então **só o valor `1` vale "sim"**. Siga a mesma regra em campos futuros, ou troque o magic.
+- **Relé:** contatos **COM e NC** no laço dos bornes SEN do Hunter (no lugar do jumper ou em série com o sensor de chuva), chave do sensor do Hunter em **Ativo**. Relé desligado = rega normal; ligado = laço aberto = Hunter suspende tudo, inclusive os próprios programas. Sem energia ou reiniciando, o relé solta e o Hunter rega: um ESP morto nunca deixa o jardim sem água. O estado (`sensorSuspend`) volta no boot. Desmarcar o relé em Ajustes também libera.
+  API `POST /api/sensor` (`suspend=1|0`); MQTT `{"action":"suspend"|"resume"}` em `hunter/<serial>/sensor` (sempre assinado; ignorado sem relé), estado retido em `hunter/<serial>/sensor/state` (`suspended`/`active`). Cartão "Irrigação do controlador" na aba Regar.
+- **DHT11:** lido a cada 30 s no `loop()` (lib `adafruit/DHT sensor library`, só no d1_mini); a última leitura boa fica. `GET /api/climate` e `climate{}` em `/api/config`; MQTT retido em `hunter/<serial>/climate` (`{"temperature":24.0,"humidity":61}`). Cartão "Ambiente" na aba Regar, atualizado a cada 30 s.
+- `POST /api/config/hw` (`relay=0|1`, `dht=0|1`); `hw{relayPin, dhtPin, relay, dht}` em `/api/config`.
+- **Placas:** Wemos `1634` (MAC `5c:cf:7f:00:16:34`) e `17C5` (`5c:cf:7f:00:17:c5`), 4 MB; ESP-01 `B4EB` (`5c:cf:7f:06:b4:eb`, 1 MB, gravado do `master` sem acessórios). O `1634` tinha a rede `AVNET2G` salva de antes e, sem conseguir entrar, abriu a rede própria `Irrigacao-1634`: primeiro teste real da rede própria.
+- Testado: build dos dois envs, página no servidor simulado, boot dos Wemos pela serial. **Falta:** relé e DHT11 nas placas (marcar em Ajustes e ver o relé estalar e a leitura chegar) e ver se o Hunter também bloqueia a rega manual pelo REM com o sensor aberto (varia por modelo).
 
 ## Divisão da flash: `eagle.flash.1m64.ld`
 

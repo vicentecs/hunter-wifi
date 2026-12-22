@@ -4,6 +4,7 @@
 #include <device.h>
 #include <mqtt.h>
 #include <relay.h>
+#include <climate.h>
 #include <settings.h>
 #include <web_server_scheduled.h>
 #include <wifi.h>
@@ -17,6 +18,7 @@ String TopicZone;
 String TopicProgram;
 String TopicSensor;
 String TopicSensorState;
+String TopicClimate;
 
 static void mqttInitTopics() {
   if (device_hostname.length()) {
@@ -30,6 +32,7 @@ static void mqttInitTopics() {
   TopicProgram = base + "/program/";
   TopicSensor = base + "/sensor";
   TopicSensorState = base + "/sensor/state";
+  TopicClimate = base + "/climate";
 }
 
 WiFiClient espClient;
@@ -46,13 +49,26 @@ void mqtt_subscribe_topics() {
     String TopicProgramFull = TopicProgram + program_number;
     client.subscribe(TopicProgramFull.c_str());
   };
-  if (relayAvailable()) {
-    client.subscribe(TopicSensor.c_str());
-  }
+  // Always subscribed: the relay can be enabled in Ajustes while connected;
+  // the callback ignores the topic on a unit without one.
+  client.subscribe(TopicSensor.c_str());
 }
 
 /** Retained "suspended" or "active" on hunter/<serial>/sensor/state, so a
  * subscriber learns the relay state as soon as it connects. */
+/** Retained {"temperature":24.0,"humidity":61.0} on hunter/<serial>/climate,
+ * after every new DHT11 reading (30 s). */
+void mqttPublishClimate() {
+  const ClimateReading &c = climateLast();
+  if (!c.valid || !client.connected()) {
+    return;
+  }
+  char msg[64];
+  snprintf(msg, sizeof(msg), "{\"temperature\":%.1f,\"humidity\":%.0f}",
+           c.temperature, c.humidity);
+  client.publish(TopicClimate.c_str(), msg, true);
+}
+
 void mqttPublishSensorState() {
   if (relayAvailable() && client.connected()) {
     client.publish(TopicSensorState.c_str(),
@@ -77,6 +93,7 @@ void mqtt_connect(const char *MQTT_USER, const char *MQTT_PASSWORD) {
     // ... and resubscribe
     mqtt_subscribe_topics();
     mqttPublishSensorState();
+    mqttPublishClimate();
   }
 }
 

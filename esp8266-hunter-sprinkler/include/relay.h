@@ -11,9 +11,16 @@
  * watering, its own schedules included. Power loss or a reboot leaves the
  * relay off, so a dead ESP never stops the garden from being watered.
  * The Hunter's sensor switch must be set to "Active".
+ * The build names the pin (-DRELAY_PIN); whether this unit has a relay is a
+ * setting (Ajustes), so one firmware serves units with and without it.
  */
 
-// True when this build has a relay.
+// GPIO the board's build sets for the relay, or -1 (no pin, e.g. ESP-01).
+int relayPin();
+// Records whether this unit has the relay; off also resumes watering.
+void relaySetEnabled(bool on);
+
+// True when this unit has a relay (pin in the build and enabled in Ajustes).
 bool relayAvailable();
 // Applies the saved state; call once, early in setup().
 void relaySetup();
