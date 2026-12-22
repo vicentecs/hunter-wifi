@@ -8,6 +8,7 @@
 
 #include <DNSServer.h>
 
+#include <device.h>
 #include <global_config.h>
 #include <settings.h>
 #include <web_server.h>
@@ -27,11 +28,7 @@ static const unsigned long PORTAL_TIMEOUT_S = 300;
 
 static bool apActive = false;
 
-String apSsid() {
-  char id[8];
-  snprintf(id, sizeof(id), "%04X", (unsigned)(ESP.getChipId() & 0xFFFF));
-  return String(AP_SSID_PREFIX) + id;
-}
+String apSsid() { return String(AP_SSID_PREFIX) + deviceSerial(); }
 
 bool wifiApActive() { return apActive; }
 
@@ -85,7 +82,7 @@ void wifiApplyApPassword() {
 
 void setup_wifi() {
   WiFi.persistent(true);
-  WiFi.hostname(HOSTNAME);
+  WiFi.hostname(deviceHostname());
 
   bool portalAsked = settings.portalOnBoot;
   if (portalAsked) {

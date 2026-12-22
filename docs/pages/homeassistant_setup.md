@@ -1,5 +1,7 @@
 Setup consist of 2 scripts, 2 automations, and several entities configured manually.
 
+> In this fork the topics use the ESP serial (last 4 hex digits of its MAC, shown at the top of the web page and in Ajustes > MQTT). `2AAB` below is an example: replace it with yours.
+
 ## Scripts
 
 Scripts are defined using UI and call mqtt service for tunrning on/off the irrigation (hence the names):
@@ -12,7 +14,7 @@ mode: single
 icon: mdi:water-pump
 sequence:
   - data_template:
-      topic: hunter/X-CORE/zone/{{ states('sensor.irrigate_map_zone') }}
+      topic: hunter/2AAB/zone/{{ states('sensor.irrigate_map_zone') }}
       payload: >
         { "action": "start", "time": {{ states('input_number.irrigate_timer_' ~
         states('sensor.irrigate_map_zone')) | int }} }
@@ -28,7 +30,7 @@ mode: single
 icon: mdi:water-pump-off
 sequence:
   - data:
-      topic: "hunter/X-CORE/zone/{{ states('input_text.irrigation_active_zone') }}"
+      topic: "hunter/2AAB/zone/{{ states('input_text.irrigation_active_zone') }}"
       payload: '{ "action": "stop" }'
     enabled: true
     action: mqtt.publish
@@ -45,7 +47,7 @@ alias: mqtt_hook_Irrigation
 description: "MQTT listener which receives response about triggered irrigation command."
 trigger:
   - platform: mqtt
-    topic: hunter/X-CORE/result
+    topic: hunter/2AAB/result
 condition: []
 action:
   - service: input_text.set_value

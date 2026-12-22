@@ -2,6 +2,8 @@
 
 Hint: work in progress
 
+In this fork `device_hostname` is the ESP serial: the last 4 hex digits of its MAC (e.g. `2AAB`), shown at the top of the web page. Each controller gets its own topics, so several can share one broker.
+
 ## Endpoint to check in
 
 hunter/device_hostname/checkIn --> will publish online/rebooted/reconnected/Dead Somewhere

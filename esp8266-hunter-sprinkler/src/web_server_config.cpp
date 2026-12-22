@@ -5,6 +5,7 @@
  */
 #include <ArduinoJson.h>
 
+#include <device.h>
 #include <mqtt.h>
 #include <ota.h>
 #include <settings.h>
@@ -28,7 +29,11 @@ static bool allowPost(AsyncWebServerRequest *request) {
 
 /** GET /api/config */
 static void getConfig(AsyncWebServerRequest *request) {
-  DynamicJsonDocument doc(768);
+  DynamicJsonDocument doc(896);
+  JsonObject device = doc.createNestedObject("device");
+  device["serial"] = deviceSerial();
+  device["hostname"] = deviceHostname();
+  device["topic"] = "hunter/" + deviceSerial();
   JsonObject wifi = doc.createNestedObject("wifi");
   wifi["ssid"] = WiFi.SSID();
   wifi["connected"] = WiFi.status() == WL_CONNECTED;

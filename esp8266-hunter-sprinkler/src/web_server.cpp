@@ -7,6 +7,7 @@
 #include <ESP8266mDNS.h>
 #include <ESPAsyncTCP.h>
 
+#include <device.h>
 #include <global_config.h>
 #include <ota.h>
 #include <web_interface.h>
@@ -21,7 +22,7 @@ void setup_WebServer() {
   setup_APIRoutes();
   server.begin();
   // Without mDNS the device is still reachable by IP, so keep going.
-  if (MDNS.begin(HOSTNAME)) {
+  if (MDNS.begin(deviceHostname())) {
     Serial.println("mDNS responder started");
     MDNS.addService("http", "tcp", 80);
   } else {

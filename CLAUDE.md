@@ -5,7 +5,7 @@ O fork do marek-polak contém todos os commits do ecodina e mais 44; o clone do 
 
 ## Hardware
 
-- Placa em uso: **ESP-01 preto (ESP8266EX, 1 MB)**, MAC `60:01:94:0b:2a:ab`, ambiente `esp01_1m`. Na rede: `X-CORE.local` (ex.: `192.168.4.138`).
+- Placa em uso: **ESP-01 preto (ESP8266EX, 1 MB)**, MAC `60:01:94:0b:2a:ab`, ambiente `esp01_1m`. Serial **`2AAB`**; na rede: `hunter-2aab.local` (ex.: `192.168.4.138`).
 - O código é só ESP8266. A ESP32-C3 que fica na COM7 não roda este firmware sem portar (`ESP8266WiFi`, `ESPAsyncTCP`, `schedule_function` etc.); o usuário preferiu não portar.
 - REM do Hunter no **GPIO3 (RX)** (`-DREM_PIN=3` no `platformio.ini`). GPIO0/GPIO2 precisam estar em nível alto no boot e o REM fica em nível baixo; TX solta lixo no boot. Com `REM_PIN == 3`, o `main.cpp` abre a serial em `SERIAL_TX_ONLY`: o ESP só transmite (9600 baud), nunca recebe.
 - 3V3 do ESP → AC#2 (comum) do Hunter, como no README.
@@ -21,10 +21,14 @@ O fork do marek-polak contém todos os commits do ecodina e mais 44; o clone do 
 - O `esptool.exe` do penv chamado direto falha com `'esptool' is not a package`; grave sempre via `pio`.
 - O Wi-Fi fica na área de configuração do SDK e o MQTT e a senha da rede do ESP na EEPROM (seção abaixo): nenhum dos dois fica no LittleFS, então `uploadfs` e a atualização "Arquivos da página" não os apagam.
 
+## Serial do ESP (`device.cpp`)
+
+Não existe mais nome fixo (`X-CORE` saiu). Cada ESP se identifica pelo **serial**: os 4 últimos hex do chip id, que são o fim do MAC (`60:01:94:0b:2a:ab` → `2AAB`). Ele dá os tópicos MQTT (`hunter/2AAB/zone/N`, `/program/N`, `/result`, `/checkIn`), o ID de cliente MQTT e o endereço (`hunter-2aab`), o mDNS (`hunter-2aab.local`) e a rede própria (`Irrigacao-2AAB`). Assim vários Hunters dividem a mesma rede e o mesmo broker. 4 hex bastam para poucos controladores (escolha do usuário); trocar o ESP muda o serial e os tópicos. A página mostra o serial no topo e os tópicos reais em Ajustes → MQTT.
+
 ## Rede e configuração (`wifi.cpp`, `settings.cpp`, `web_server_config.cpp`)
 
 - **Configuração na EEPROM** (`struct Settings` em `include/settings.h`): MQTT (liga, servidor, porta, usuário, senha), a senha da rede do ESP e o pedido de portal. O setor da EEPROM fica depois do LittleFS, fora dele. Mudou o layout da struct? Troque `SETTINGS_MAGIC`: dados antigos voltam ao padrão. Na primeira vez, um `/config.json` antigo (MQTT do firmware original) é migrado.
-- **Boot:** conecta na rede salva por até 30 s. Sem rede salva, abre o portal. Sem conseguir conectar, abre a **rede própria** `Irrigacao-XXXX` (4 últimos hex do chip; na placa atual `Irrigacao-2AAB`) com senha, servindo a página normal em **`10.10.10.1`**. O ESP fica em AP+STA e tenta a rede da casa a cada 2 min (tentar sem parar faz o rádio pular de canal e derruba quem está na rede do ESP). Com a rede da casa estável por 30 s, a rede própria fecha; perdida por 60 s, ela reabre.
+- **Boot:** conecta na rede salva por até 30 s. Sem rede salva, abre o portal. Sem conseguir conectar, abre a **rede própria** `Irrigacao-XXXX` (o serial; na placa atual `Irrigacao-2AAB`) com senha, servindo a página normal em **`10.10.10.1`**. O ESP fica em AP+STA e tenta a rede da casa a cada 2 min (tentar sem parar faz o rádio pular de canal e derruba quem está na rede do ESP). Com a rede da casa estável por 30 s, a rede própria fecha; perdida por 60 s, ela reabre.
 - **Faixa `10.10.10.x` de propósito:** a rede da casa é `192.168.4.x`, a mesma faixa padrão do AP do ESP; com AP+STA as duas se confundiriam. O portal usa a mesma faixa.
 - **Portal sob demanda:** `POST /api/config/portal` (botão "Reiniciar para configurar o Wi-Fi") grava `portalOnBoot`, reinicia e abre `WateringSystemAP` por 5 min, sem tentar a rede antiga no meio. A flag é apagada antes de abrir, para um travamento não prender o ESP no portal. Sem escolha, reinicia na rede de antes. O portal só configura o Wi-Fi; o MQTT saiu dele e fica na página.
 - **Senha padrão** das duas redes: `irrigacao` (`PWD_AP` em `global_config.h`), trocável em Ajustes (8–63 caracteres). `setDebugOutput(false)` no WiFiManager: o debug dele imprimia a senha na serial.

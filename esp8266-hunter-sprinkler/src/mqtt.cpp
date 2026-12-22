@@ -1,16 +1,31 @@
 #include <ArduinoJson.h>
 #include <ESP8266WiFi.h>
 
+#include <device.h>
 #include <mqtt.h>
 #include <settings.h>
 #include <web_server_scheduled.h>
 #include <wifi.h>
 
-String device_hostname = HOSTNAME;
-String TopicCheckIn = "hunter/" + device_hostname + "/checkIn";
-String TopicResult = "hunter/" + device_hostname + "/result";
-String TopicZone = "hunter/" + device_hostname + "/zone/";
-String TopicProgram = "hunter/" + device_hostname + "/program/";
+// Topics are hunter/<serial>/..., so several controllers can share a broker.
+// Filled in by mqttInitTopics(): the chip id is read at run time.
+String device_hostname;
+String TopicCheckIn;
+String TopicResult;
+String TopicZone;
+String TopicProgram;
+
+static void mqttInitTopics() {
+  if (device_hostname.length()) {
+    return;
+  }
+  device_hostname = deviceSerial();
+  String base = "hunter/" + device_hostname;
+  TopicCheckIn = base + "/checkIn";
+  TopicResult = base + "/result";
+  TopicZone = base + "/zone/";
+  TopicProgram = base + "/program/";
+}
 
 WiFiClient espClient;
 PubSubClient client(espClient);
@@ -32,7 +47,7 @@ void mqtt_connect(const char *MQTT_USER, const char *MQTT_PASSWORD) {
   // First connection since power-up says "Rebooted", later ones "Reconnected".
   static bool boot = true;
   // Attempt to connect
-  if (client.connect(HOSTNAME, MQTT_USER, MQTT_PASSWORD, TopicCheckIn.c_str(),
+  if (client.connect(deviceHostname().c_str(), MQTT_USER, MQTT_PASSWORD, TopicCheckIn.c_str(),
                      0, 0, "Dead Somewhere")) {
     // Once connected, publish an announcement...
     if (boot == false) {
@@ -92,6 +107,7 @@ void mqtt_callback(char *topic, byte *payload, unsigned int length) {
 }
 /** (Re)configures the client from the saved settings; call after a change. */
 void mqttApplySettings() {
+  mqttInitTopics();
   client.disconnect();
   // A broker that does not answer would hold loop() for the default 5 s on
   // every attempt; zone commands run from loop(), so keep it short.

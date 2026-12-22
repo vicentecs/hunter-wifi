@@ -179,7 +179,7 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
     </div>
     <label class="check" id="m-clear-row" hidden><input type="checkbox" id="m-clear"> Remover a senha salva</label>
     <button class="btn primary" id="m-save">Salvar MQTT</button>
-    <p class="note">Tópicos: hunter/X-CORE/zone/N e hunter/X-CORE/program/N, com {"action":"start","time":10} ou {"action":"stop"}.</p>
+    <p class="note" id="m-topics"></p>
   </section>
 
   <section class="card" aria-labelledby="u-h">
@@ -209,6 +209,8 @@ function zname(n){return cfg.names[n]||('Zona '+n)}
 function hm(t){var d=new Date(t);return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)}
 var PL='ABCD';
 $('host').textContent=location.hostname;
+function showDevice(d){$('host').textContent='serial '+d.serial;document.title='Irrigação '+d.serial;
+  $('m-topics').textContent='Tópicos: '+d.topic+'/zone/N e '+d.topic+'/program/N, com {"action":"start","time":10} ou {"action":"stop"}. Respostas em '+d.topic+'/result.'}
 
 /* toast */
 var tt;function toast(msg,err){var t=$('toast');t.textContent=msg;t.className='toast show'+(err?' err':'');
@@ -311,7 +313,7 @@ $('names').addEventListener('input',function(e){var n=e.target.dataset.n,v=e.tar
 function post(url,data){return fetch(url,{method:'POST',body:new URLSearchParams(data)})
   .then(function(r){if(r.ok)return r;return r.text().then(function(t){throw new Error(t||r.status)})})}
 function loadNet(){fetch('/api/config',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(c){
-  var w=c.wifi,ap=c.ap,m=c.mqtt;
+  var w=c.wifi,ap=c.ap,m=c.mqtt;showDevice(c.device);
   $('n-line').textContent=w.connected?('Conectado a '+w.ssid+' · '+w.ip+' · sinal '+w.rssi+' dBm'):
     ap.active?((w.ssid?'Sem a rede '+w.ssid+'. ':'Nenhuma rede configurada. ')+'Rede própria ativa: '+ap.ssid+', página em '+ap.ip+'.'):'Sem rede.';
   $('ap-note').textContent='Vale para a rede própria ('+ap.ssid+', aberta sozinha quando a rede da casa cai) e para o portal '+ap.portal+'. De 8 a 63 caracteres.';
@@ -375,6 +377,8 @@ function send(f,b){
 
 /* first paint; old addresses (/zone, /program, /update) land here with a hash */
 renderDur();renderZones();renderProgs();paint();route();
+/* the serial in the header: which controller this page belongs to */
+if(location.hash!=='#ajustes')fetch('/api/config',{cache:'no-store'}).then(function(r){return r.json()}).then(function(c){showDevice(c.device)}).catch(function(){});
 })();
 </script>
 </body>

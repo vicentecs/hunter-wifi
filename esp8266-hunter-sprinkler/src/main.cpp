@@ -4,6 +4,7 @@
 #include "LittleFS.h"
 #include <ESP8266mDNS.h>
 
+#include <device.h>
 #include <mqtt.h>
 #include <ota.h>
 #include <settings.h>
@@ -39,7 +40,8 @@ void setup() {
   if (settings.mqttEnable) {
     Serial.printf("MQTT %s:%u\n", settings.mqttServer, settings.mqttPort);
   }
-  Serial.printf("Ready! Open http://%s.local in your browser\n", HOSTNAME);
+  Serial.printf("Serial %s. Ready! Open http://%s.local in your browser\n",
+                deviceSerial().c_str(), deviceHostname().c_str());
 }
 
 void loop() {
