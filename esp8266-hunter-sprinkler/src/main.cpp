@@ -6,6 +6,7 @@
 #include <ESP8266mDNS.h>
 
 #include <mqtt.h>
+#include <ota.h>
 #include <web_server.h>
 #include <wifi.h>
 
@@ -16,7 +17,14 @@ MQTT MqttSettings;
 MQTT from_wifi_manager;
 
 void setup() {
+#if REM_PIN == 3
+  // REM on GPIO3 (RX): keep the pin free for the Hunter line.
+  Serial.begin(SERIAL_SPEED, SERIAL_8N1, SERIAL_TX_ONLY);
+  pinMode(REM_PIN, OUTPUT);
+  digitalWrite(REM_PIN, LOW);
+#else
   Serial.begin(SERIAL_SPEED);
+#endif
   // WiFi.mode(WIFI_STA);
   Serial.println("mounting FS...");
   if (LittleFS.begin()) {
@@ -104,5 +112,6 @@ void loop() {
   // wifiDisconnected = checkWifiConnection(wifiDisconnected);
   client.loop();
   MDNS.update();
+  otaLoop();
   // timer.run();
 }

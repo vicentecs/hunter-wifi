@@ -54,7 +54,7 @@ void setup_APIRoutes() {
   server.on("/program", HTTP_GET,
             [](AsyncWebServerRequest *request) { handleRunProgram(request); });
   server.on(
-      "/doUpdate", HTTP_POST, [](AsyncWebServerRequest *request) {},
+      "/doUpdate", HTTP_POST, handleUpdateDone,
       [](AsyncWebServerRequest *request, const String &filename, size_t index,
          uint8_t *data, size_t len, bool final) {
         handleDoUpdate(request, filename, index, data, len, final);

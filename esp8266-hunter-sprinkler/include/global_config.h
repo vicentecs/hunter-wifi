@@ -2,7 +2,9 @@
 #define GLOBAL_CONFIG_H
 
 #define SERIAL_SPEED 9600
+#ifndef REM_PIN
 #define REM_PIN 16
+#endif
 
 #define SSID_AP    "WateringSystemAP"   // SSID of the AP created to configure WiFi
 #define PWD_AP     ""                   // Password of the AP created to configure WiFi
