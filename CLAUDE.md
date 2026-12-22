@@ -36,6 +36,15 @@ Não existe mais nome fixo (`X-CORE` saiu). Cada ESP se identifica pelo **serial
 - **MQTT sem travar:** `mqttLoop()` só tenta com o Wi-Fi da casa conectado, a cada 10 s, com espera de conexão de 1 s (`espClient.setTimeout`). Prefira o servidor por IP: resolução de nome pode demorar mais. Testado na placa com o broker fora do ar: a página seguiu respondendo em ~0,1 s.
 - Testado na placa: portal (abre com senha, fecha em 5 min, volta à AVNET) e configuração do MQTT. **Não testado:** a rede própria abrindo com a rede da casa fora do ar.
 
+## Relé de sensor (`relay.cpp`, só com `-DRELAY_PIN`)
+
+- Para suspender a irrigação do Hunter à distância, inclusive os programas dele: um relé na entrada de sensor (bornes SEN). Contatos **COM e NC** no laço do sensor (no lugar do jumper, ou em série com um sensor de chuva). Relé desligado = laço fechado = rega normal; ligado = laço aberto = suspensa. A chave do sensor no Hunter precisa estar em **Ativo**.
+- À prova de falha: sem energia ou reiniciando, o relé fica desligado e o Hunter rega normalmente. O estado escolhido fica na EEPROM (`settings.sensorSuspend`, só `1` vale suspenso, porque dados antigos têm lixo ali) e volta no boot.
+- Placa: **Wemos D1 mini** (env `d1_mini`, `-DRELAY_PIN=5`: D1, onde fica o Relay Shield; módulo que liga em nível baixo: `-DRELAY_ACTIVE_LOW`). REM no D0 (GPIO16, padrão). O ESP-01 não tem pino livre e compila sem relé.
+- API: `POST /api/sensor` com `suspend=1|0` (403 de outro site, 404 sem relé); estado em `GET /api/config` → `sensor{available, suspended}`. MQTT: `{"action":"suspend"}` ou `"resume"` em `hunter/<serial>/sensor`; o estado sai retido em `hunter/<serial>/sensor/state` (`suspended`/`active`) a cada mudança e conexão.
+- Página: cartão "Irrigação do controlador" na aba Regar, só quando o ESP tem relé.
+- Testado só com o servidor simulado. **Falta:** placa real, e ver se o Hunter também bloqueia a rega manual pelo REM com o sensor aberto (varia por modelo).
+
 ## Divisão da flash: `eagle.flash.1m64.ld`
 
 Escolhida para a atualização pela web (OTA) caber. O `Updater` do ESP8266 grava o firmware novo entre o atual e o início do LittleFS: precisa de firmware atual + novo, cada um arredondado para 4 KB (hoje 416 + 416 = 832 KB).

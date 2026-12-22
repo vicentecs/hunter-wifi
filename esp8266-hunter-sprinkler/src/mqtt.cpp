@@ -3,6 +3,7 @@
 
 #include <device.h>
 #include <mqtt.h>
+#include <relay.h>
 #include <settings.h>
 #include <web_server_scheduled.h>
 #include <wifi.h>
@@ -14,6 +15,8 @@ String TopicCheckIn;
 String TopicResult;
 String TopicZone;
 String TopicProgram;
+String TopicSensor;
+String TopicSensorState;
 
 static void mqttInitTopics() {
   if (device_hostname.length()) {
@@ -25,6 +28,8 @@ static void mqttInitTopics() {
   TopicResult = base + "/result";
   TopicZone = base + "/zone/";
   TopicProgram = base + "/program/";
+  TopicSensor = base + "/sensor";
+  TopicSensorState = base + "/sensor/state";
 }
 
 WiFiClient espClient;
@@ -41,6 +46,18 @@ void mqtt_subscribe_topics() {
     String TopicProgramFull = TopicProgram + program_number;
     client.subscribe(TopicProgramFull.c_str());
   };
+  if (relayAvailable()) {
+    client.subscribe(TopicSensor.c_str());
+  }
+}
+
+/** Retained "suspended" or "active" on hunter/<serial>/sensor/state, so a
+ * subscriber learns the relay state as soon as it connects. */
+void mqttPublishSensorState() {
+  if (relayAvailable() && client.connected()) {
+    client.publish(TopicSensorState.c_str(),
+                   relaySuspended() ? "suspended" : "active", true);
+  }
 }
 
 void mqtt_connect(const char *MQTT_USER, const char *MQTT_PASSWORD) {
@@ -59,6 +76,7 @@ void mqtt_connect(const char *MQTT_USER, const char *MQTT_PASSWORD) {
     }
     // ... and resubscribe
     mqtt_subscribe_topics();
+    mqttPublishSensorState();
   }
 }
 
@@ -76,6 +94,14 @@ void mqtt_callback(char *topic, byte *payload, unsigned int length) {
     return;
   }
   String action = doc["action"];
+  if (newTopic == TopicSensor) {
+    // {"action":"suspend"} opens the Hunter's sensor loop, "resume" closes it.
+    if (action == "suspend" || action == "resume") {
+      relaySetSuspended(action == "suspend");
+      mqttPublishSensorState();
+    }
+    return;
+  }
   int time = doc["time"] | 0;
   if (action == "start" && newTopic.startsWith(TopicZone) &&
       (time < 1 || time > 240)) {

@@ -6,6 +6,7 @@
 
 #include <device.h>
 #include <mqtt.h>
+#include <relay.h>
 #include <ota.h>
 #include <settings.h>
 #include <web_server.h>
@@ -30,6 +31,7 @@ void setup() {
   }
   // MQTT and the ESP's network password live in EEPROM (settings.cpp).
   settingsLoad();
+  relaySetup();
 
   setup_wifi();
   setup_WebServer();

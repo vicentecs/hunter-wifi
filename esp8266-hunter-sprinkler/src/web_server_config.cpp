@@ -8,6 +8,7 @@
 #include <device.h>
 #include <mqtt.h>
 #include <ota.h>
+#include <relay.h>
 #include <settings.h>
 #include <web_server.h>
 #include <web_server_config.h>
@@ -29,7 +30,7 @@ static bool allowPost(AsyncWebServerRequest *request) {
 
 /** GET /api/config */
 static void getConfig(AsyncWebServerRequest *request) {
-  DynamicJsonDocument doc(896);
+  DynamicJsonDocument doc(1024);
   JsonObject device = doc.createNestedObject("device");
   device["serial"] = deviceSerial();
   device["hostname"] = deviceHostname();
@@ -53,6 +54,9 @@ static void getConfig(AsyncWebServerRequest *request) {
   mqtt["user"] = settings.mqttUser;
   mqtt["hasPassword"] = settings.mqttPass[0] != '\0';
   mqtt["connected"] = client.connected();
+  JsonObject sensor = doc.createNestedObject("sensor");
+  sensor["available"] = relayAvailable();
+  sensor["suspended"] = relaySuspended();
   String body;
   serializeJson(doc, body);
   request->send(200, "application/json", body);
@@ -124,7 +128,29 @@ static void postPortal(AsyncWebServerRequest *request) {
   requestReboot();
 }
 
+/** POST /api/sensor: suspend=1 opens the Hunter's sensor loop (watering
+ * suspended), suspend=0 closes it. Answers the new state. */
+static void postSensor(AsyncWebServerRequest *request) {
+  if (!allowPost(request)) {
+    return;
+  }
+  if (!relayAvailable()) {
+    request->send(404, "text/plain", "Este ESP não tem relé de sensor.");
+    return;
+  }
+  String v = postParam(request, "suspend");
+  if (v != "0" && v != "1") {
+    request->send(400, "text/plain", "suspend: 0 ou 1.");
+    return;
+  }
+  relaySetSuspended(v == "1");
+  mqttPublishSensorState();
+  request->send(200, "application/json",
+                relaySuspended() ? "{\"suspended\":true}" : "{\"suspended\":false}");
+}
+
 void setup_ConfigRoutes() {
+  server.on("/api/sensor", HTTP_POST, postSensor);
   server.on("/api/config/mqtt", HTTP_POST, postMqtt);
   server.on("/api/config/ap", HTTP_POST, postAp);
   server.on("/api/config/portal", HTTP_POST, postPortal);

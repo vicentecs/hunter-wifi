@@ -72,6 +72,7 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
 .dock div{max-width:720px;margin:0 auto;display:flex;gap:8px}
 .dock .block{flex:1}
 .dock #stop1{flex:none;width:auto;padding:0 18px}
+.sen.off{background:#fbeeee;border-color:#f0cfd0}.sen.off #sen-state{color:var(--negative);font-weight:600}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .check{display:flex;gap:10px;align-items:center;margin:0 0 14px;cursor:pointer}
 .check input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
@@ -113,6 +114,13 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
       <div class="track" id="st-track" hidden><i id="st-bar"></i></div>
     </div>
     <p class="note" id="st-note"></p>
+  </section>
+
+  <section class="card sen" id="sen" aria-labelledby="sen-h" hidden>
+    <div class="head"><h2 id="sen-h">Irrigação do controlador</h2><span id="sen-state"></span></div>
+    <div class="row"><p id="sen-line" style="flex:1;min-width:200px;margin:0"></p>
+      <button class="btn" id="sen-go"></button></div>
+    <p class="note">Pelo relé na entrada de sensor do Hunter, com a chave do sensor em Ativo. Se o ESP ficar sem energia, o controlador volta a regar normalmente.</p>
   </section>
 
   <section class="card" aria-labelledby="z-h">
@@ -313,7 +321,7 @@ $('names').addEventListener('input',function(e){var n=e.target.dataset.n,v=e.tar
 function post(url,data){return fetch(url,{method:'POST',body:new URLSearchParams(data)})
   .then(function(r){if(r.ok)return r;return r.text().then(function(t){throw new Error(t||r.status)})})}
 function loadNet(){fetch('/api/config',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(c){
-  var w=c.wifi,ap=c.ap,m=c.mqtt;showDevice(c.device);
+  var w=c.wifi,ap=c.ap,m=c.mqtt;showDevice(c.device);showSensor(c.sensor);
   $('n-line').textContent=w.connected?('Conectado a '+w.ssid+' · '+w.ip+' · sinal '+w.rssi+' dBm'):
     ap.active?((w.ssid?'Sem a rede '+w.ssid+'. ':'Nenhuma rede configurada. ')+'Rede própria ativa: '+ap.ssid+', página em '+ap.ip+'.'):'Sem rede.';
   $('ap-note').textContent='Vale para a rede própria ('+ap.ssid+', aberta sozinha quando a rede da casa cai) e para o portal '+ap.portal+'. De 8 a 63 caracteres.';
@@ -339,6 +347,17 @@ $('m-save').addEventListener('click',function(){var b=this;b.disabled=true;
     user:$('m-user').value,pass:$('m-pass').value,clear_pass:$('m-clear').checked?'1':'0'})
   .then(function(){toast('MQTT salvo');setTimeout(loadNet,3000)})
   .catch(function(e){toast('Não salvou: '+e.message,true)}).then(function(){b.disabled=false})});
+
+/* sensor relay: suspends the controller's own watering, schedules included */
+var senOn=false;
+function showSensor(s){if(!s||!s.available)return;senOn=s.suspended;$('sen').hidden=false;
+  $('sen').classList.toggle('off',senOn);$('sen-state').textContent=senOn?'suspensa':'liberada';
+  $('sen-line').textContent=senOn?'O controlador não rega, nem pelos programas dele, até você liberar.':'O controlador segue os próprios programas.';
+  $('sen-go').textContent=senOn?'Liberar irrigação':'Suspender irrigação';$('sen-go').className=senOn?'btn primary':'btn'}
+$('sen-go').addEventListener('click',function(){var b=this;b.disabled=true;
+  post('/api/sensor',{suspend:senOn?'0':'1'}).then(function(r){return r.json()}).then(function(j){
+    showSensor({available:true,suspended:j.suspended});toast(j.suspended?'Irrigação suspensa':'Irrigação liberada')})
+  .catch(function(e){toast('Não mudou: '+e.message,true)}).then(function(){b.disabled=false})});
 
 /* update */
 var kind='fw';
@@ -378,7 +397,7 @@ function send(f,b){
 /* first paint; old addresses (/zone, /program, /update) land here with a hash */
 renderDur();renderZones();renderProgs();paint();route();
 /* the serial in the header: which controller this page belongs to */
-if(location.hash!=='#ajustes')fetch('/api/config',{cache:'no-store'}).then(function(r){return r.json()}).then(function(c){showDevice(c.device)}).catch(function(){});
+if(location.hash!=='#ajustes')fetch('/api/config',{cache:'no-store'}).then(function(r){return r.json()}).then(function(c){showDevice(c.device);showSensor(c.sensor)}).catch(function(){});
 })();
 </script>
 </body>
