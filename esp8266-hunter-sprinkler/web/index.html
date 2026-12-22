@@ -73,6 +73,11 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
 .dock .block{flex:1}
 .dock #stop1{flex:none;width:auto;padding:0 18px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.check{display:flex;gap:10px;align-items:center;margin:0 0 14px;cursor:pointer}
+.check input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.grid2{display:grid;grid-template-columns:2fr 1fr;gap:0 12px}
+.grid2.even{grid-template-columns:1fr 1fr}
+.netline{margin:0 0 16px}
 .field{display:grid;gap:6px;margin-bottom:14px}
 .field input,.field select{height:40px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;background:var(--surface);width:100%}
 .names{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
@@ -135,7 +140,7 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
 
 <main id="v-ajustes" hidden>
   <h1>Ajustes</h1>
-  <p class="sub">Nomes e quantidades ficam salvos neste navegador.</p>
+  <p class="sub">Zonas, rede, MQTT e atualização do ESP.</p>
 
   <section class="card" aria-labelledby="c-h">
     <div class="head"><h2 id="c-h">Controlador</h2></div>
@@ -147,7 +152,34 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
     </div>
     <label class="lbl">Nome de cada zona</label>
     <div class="names" id="names"></div>
-    <p class="note">Ex.: Gramado frente, Horta, Gotejamento fundos.</p>
+    <p class="note">Ex.: Gramado frente, Horta, Gotejamento fundos. Nomes e quantidades ficam salvos neste navegador.</p>
+  </section>
+
+  <section class="card" aria-labelledby="n-h">
+    <div class="head"><h2 id="n-h">Rede</h2></div>
+    <p class="netline" id="n-line">Lendo a configuração do ESP…</p>
+    <div class="field"><label for="ap-pass">Senha da rede do ESP</label>
+      <input type="password" id="ap-pass" minlength="8" maxlength="63" autocomplete="new-password" placeholder="mantida"></div>
+    <p class="note" id="ap-note" style="margin:-6px 0 14px"></p>
+    <div class="row"><button class="btn" id="ap-save" disabled>Salvar senha</button>
+      <button class="btn" id="portal">Reiniciar para configurar o Wi-Fi</button></div>
+    <p class="note" id="portal-note"></p>
+  </section>
+
+  <section class="card" aria-labelledby="m-h">
+    <div class="head"><h2 id="m-h">MQTT</h2><span id="m-state"></span></div>
+    <label class="check"><input type="checkbox" id="m-en"> Usar MQTT</label>
+    <div class="grid2">
+      <div class="field"><label for="m-server">Servidor</label><input id="m-server" maxlength="63" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex.: 192.168.4.10"></div>
+      <div class="field"><label for="m-port">Porta</label><input type="number" id="m-port" min="1" max="65535" inputmode="numeric"></div>
+    </div>
+    <div class="grid2 even">
+      <div class="field"><label for="m-user">Usuário</label><input id="m-user" maxlength="63" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></div>
+      <div class="field"><label for="m-pass">Senha</label><input type="password" id="m-pass" maxlength="63" autocomplete="new-password"></div>
+    </div>
+    <label class="check" id="m-clear-row" hidden><input type="checkbox" id="m-clear"> Remover a senha salva</label>
+    <button class="btn primary" id="m-save">Salvar MQTT</button>
+    <p class="note">Tópicos: hunter/X-CORE/zone/N e hunter/X-CORE/program/N, com {"action":"start","time":10} ou {"action":"stop"}.</p>
   </section>
 
   <section class="card" aria-labelledby="u-h">
@@ -157,7 +189,7 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
       <button type="button" data-k="fs">Arquivos da página</button>
     </div>
     <div class="field"><label for="u-file" id="u-hint">Arquivo firmware.bin</label><input type="file" id="u-file" accept=".bin"></div>
-    <button class="btn primary" id="u-go" disabled>Enviar atualização</button>
+        <button class="btn primary" id="u-go" disabled>Enviar atualização</button>
     <div class="track" id="u-track" hidden style="margin-top:16px"><i id="u-bar"></i></div>
     <p class="note" id="u-msg">O ESP reinicia sozinho no fim. Não desligue durante o envio.</p>
   </section>
@@ -189,7 +221,7 @@ function api(path,ok){return fetch(path,{cache:'no-store'}).then(function(r){
 /* views */
 function route(){var a=location.hash==='#ajustes';$('v-regar').hidden=a;$('v-ajustes').hidden=!a;
   $('t-regar').setAttribute('aria-current',a?'false':'page');$('t-ajustes').setAttribute('aria-current',a?'page':'false');
-  if(a)renderNames();}
+  if(a){renderNames();loadNet()}}
 window.addEventListener('hashchange',route);
 
 /* duration */
@@ -258,7 +290,9 @@ $('st-all').addEventListener('click',function(){var b=this,n=1,total=cfg.zones;b
   (function next(){if(n>total){cfg.last={k:'a',n:total,t:Date.now()};save();paint();b.disabled=false;$('st-stop').disabled=false;
       b.textContent='Parar tudo';toast('Parar enviado para as '+total+' zonas');return}
     b.textContent='Parando '+n+' de '+total+'…';
-    fetch('/api/stop/zone/'+n,{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;n++;next()})
+    /* 503 = the ESP's command queue is full: wait for it to drain and resend the same zone */
+    fetch('/api/stop/zone/'+n,{cache:'no-store'}).then(function(r){if(r.status===503){setTimeout(next,1500);return}
+      if(!r.ok)throw 0;n++;next()})
     .catch(function(){b.disabled=false;$('st-stop').disabled=false;b.textContent='Parar tudo';
       toast('Parou na zona '+n+' de '+total+': sem resposta do controlador.',true)})})()});
 setInterval(paint,15000);
@@ -273,27 +307,71 @@ $('c-progs').addEventListener('change',function(){cfg.progs=+this.value;if(prog>
 $('names').addEventListener('input',function(e){var n=e.target.dataset.n,v=e.target.value.trim();
   if(v)cfg.names[n]=v;else delete cfg.names[n];save();renderZones();paint()});
 
+/* network and MQTT (stored on the ESP; passwords never come back, only whether one is set) */
+function post(url,data){return fetch(url,{method:'POST',body:new URLSearchParams(data)})
+  .then(function(r){if(r.ok)return r;return r.text().then(function(t){throw new Error(t||r.status)})})}
+function loadNet(){fetch('/api/config',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(c){
+  var w=c.wifi,ap=c.ap,m=c.mqtt;
+  $('n-line').textContent=w.connected?('Conectado a '+w.ssid+' · '+w.ip+' · sinal '+w.rssi+' dBm'):
+    ap.active?((w.ssid?'Sem a rede '+w.ssid+'. ':'Nenhuma rede configurada. ')+'Rede própria ativa: '+ap.ssid+', página em '+ap.ip+'.'):'Sem rede.';
+  $('ap-note').textContent='Vale para a rede própria ('+ap.ssid+', aberta sozinha quando a rede da casa cai) e para o portal '+ap.portal+'. De 8 a 63 caracteres.';
+  $('portal-note').textContent='O ESP reinicia e abre a rede '+ap.portal+' por 5 minutos para você escolher outra rede. Sem escolha, ele volta à rede atual.';
+  $('m-en').checked=m.enable;$('m-server').value=m.server;$('m-port').value=m.port;$('m-user').value=m.user;$('m-pass').value='';
+  $('m-pass').placeholder=m.hasPassword?'mantida':'sem senha';$('m-clear-row').hidden=!m.hasPassword;$('m-clear').checked=false;
+  $('m-state').textContent=!m.enable?'desligado':m.connected?'conectado':'sem conexão com o servidor';
+}).catch(function(){$('n-line').textContent='Não foi possível ler a configuração do ESP.'})}
+$('ap-pass').addEventListener('input',function(){var n=this.value.length;$('ap-save').disabled=n<8||n>63});
+$('ap-save').addEventListener('click',function(){var b=this;b.disabled=true;
+  post('/api/config/ap',{pass:$('ap-pass').value}).then(function(){$('ap-pass').value='';toast('Senha da rede do ESP salva')})
+  .catch(function(e){b.disabled=false;toast('Não salvou: '+e.message,true)})});
+var portalArm=0;
+$('portal').addEventListener('click',function(){var b=this;
+  if(!portalArm){b.className='btn danger';b.textContent='Confirmar: reiniciar agora';
+    portalArm=setTimeout(function(){portalArm=0;b.className='btn';b.textContent='Reiniciar para configurar o Wi-Fi'},5000);return}
+  clearTimeout(portalArm);portalArm=0;b.disabled=true;
+  post('/api/config/portal',{}).then(function(){b.textContent='Reiniciando…';
+    $('portal-note').textContent='Conecte o celular à rede WateringSystemAP com a senha da rede do ESP e escolha a rede da casa. Depois, volte a esta página.'})
+  .catch(function(e){b.disabled=false;b.className='btn';b.textContent='Reiniciar para configurar o Wi-Fi';toast('Não reiniciou: '+e.message,true)})});
+$('m-save').addEventListener('click',function(){var b=this;b.disabled=true;
+  post('/api/config/mqtt',{enable:$('m-en').checked?'1':'0',server:$('m-server').value.trim(),port:$('m-port').value,
+    user:$('m-user').value,pass:$('m-pass').value,clear_pass:$('m-clear').checked?'1':'0'})
+  .then(function(){toast('MQTT salvo');setTimeout(loadNet,3000)})
+  .catch(function(e){toast('Não salvou: '+e.message,true)}).then(function(){b.disabled=false})});
+
 /* update */
 var kind='fw';
 $('u-kind').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;kind=b.dataset.k;
   [].forEach.call(this.querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',String(x===b))});
-  $('u-hint').textContent=kind==='fw'?'Arquivo firmware.bin':'Arquivo littlefs.bin'});
+  $('u-hint').textContent=kind==='fw'?'Arquivo firmware.bin':'Arquivo littlefs.bin';
+  /* a file picked for the other kind must not carry over */
+  $('u-file').value='';$('u-go').disabled=true});
 $('u-file').addEventListener('change',function(){$('u-go').disabled=!this.files.length});
-$('u-go').addEventListener('click',function(){var f=$('u-file').files[0];if(!f)return;
+/* a firmware image starts with 0xE9 (0x1F if gzipped); a filesystem image does not */
+function checkFile(f){var n=f.name.toLowerCase();
+  return f.slice(0,1).arrayBuffer().then(function(a){var m=new Uint8Array(a)[0],fwImg=m===0xE9||m===0x1F;
+    if(kind==='fw'&&(!fwImg||/littlefs|spiffs/.test(n)))return 'este arquivo não é um firmware. Para a página, escolha "Arquivos da página".';
+    if(kind==='fs'&&(fwImg||/firmware/.test(n)))return 'este arquivo é um firmware. Escolha "Firmware" ou o littlefs.bin.';
+    return ''})}
+$('u-go').addEventListener('click',function(){var f=$('u-file').files[0],b=this;if(!f)return;
+  checkFile(f).then(function(bad){if(bad){$('u-msg').textContent='Não enviado: '+bad;return}send(f,b)})});
+function send(f,b){
   /* the firmware writes the page files when the upload's name contains "spiffs" */
-  var fd=new FormData();fd.append('update',f,kind==='fs'?'spiffs.bin':'firmware.bin');
-  var x=new XMLHttpRequest(),b=this;b.disabled=true;$('u-track').hidden=false;$('u-msg').textContent='Enviando…';
+  var fd=new FormData();var k=kind;fd.append('update',f,k==='fs'?'spiffs.bin':'firmware.bin');
+  var x=new XMLHttpRequest();b.disabled=true;$('u-track').hidden=false;$('u-msg').textContent='Enviando…';
   x.upload.onprogress=function(e){if(e.lengthComputable){var p=Math.round(100*e.loaded/e.total);
     $('u-bar').style.width=p+'%';$('u-msg').textContent='Enviando… '+p+'%'}};
   /* the ESP answers only after the whole file arrived: 200 = written, reboots; 500 = error text */
   x.onloadend=function(){
     if(x.status!==200){b.disabled=false;$('u-track').hidden=true;
-      $('u-msg').textContent=x.status?('A atualização falhou: '+(x.responseText||x.status)+'. Nada foi trocado.'):'A conexão caiu durante o envio. Nada foi trocado; tente de novo.';
+      var why=x.status?('A atualização falhou: '+(x.responseText||x.status)+'.'):'A conexão caiu durante o envio.';
+      /* page files may be written in place (boards without atomic FS update): never claim nothing changed */
+      $('u-msg').textContent=why+(k==='fw'?' Nada foi trocado; tente de novo.':
+        ' Envie de novo agora, sem recarregar. Se a página não abrir mais, /home mostra um formulário simples de envio.');
       return}
     $('u-bar').style.width='100%';$('u-msg').textContent='Gravado. O ESP está reiniciando; a página volta sozinha.';
     setTimeout(function wait(){fetch('/home',{cache:'no-store'}).then(function(r){if(r.ok)location.reload();else throw 0})
       .catch(function(){setTimeout(wait,2000)})},6000)};
-  x.open('POST','/doUpdate');x.send(fd)});
+  x.open('POST','/doUpdate');x.send(fd)}
 
 /* first paint; old addresses (/zone, /program, /update) land here with a hash */
 renderDur();renderZones();renderProgs();paint();route();

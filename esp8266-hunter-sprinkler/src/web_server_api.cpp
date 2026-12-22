@@ -7,6 +7,7 @@
  */
 #include <Schedule.h>
 
+#include <web_server.h>
 #include <web_server_api.h>
 #include <web_server_scheduled.h>
 
@@ -32,6 +33,56 @@ int getIdFromURL(AsyncWebServerRequest *request, String root) {
 }
 
 /**
+ * Checks the request before an action is scheduled: refuses requests sent by
+ * other sites (403) and numbers outside [min, max] (400). Returns true if the
+ * request may go on; otherwise the response has already been sent.
+ */
+static bool checkRequest(AsyncWebServerRequest *request, int value, int min,
+                         int max, const char *what) {
+  if (isCrossSite(request)) {
+    request->send(403, "text/plain", "Cross-site request refused.");
+    return false;
+  }
+  if (value < min || value > max) {
+    request->send(400, "text/plain",
+                  String("Invalid ") + what + ": use " + min + "-" + max + ".");
+    return false;
+  }
+  return true;
+}
+
+/** Reads the optional 'result' webhook and sends the 200 answer. */
+static String readWebhook(AsyncWebServerRequest *request) {
+  return request->hasParam("result") ? request->getParam("result")->value()
+                                     : String();
+}
+
+static void sendAccepted(AsyncWebServerRequest *request, const String &webhook) {
+  String toReturn =
+      webhook.length()
+          ? "\"After the action, the result will be sent to the webhook url "
+            "you have specified.\""
+          : "\"As you have not specified a 'result' argument, the result of "
+            "the operation can't be send to you.\"";
+  request->send(200, "application/json",
+                "{\"status\": \"Request received and processed correctly.\","
+                "\"result\": " +
+                    toReturn + "}");
+}
+
+/**
+ * The core queues at most 32 scheduled functions and each REM command takes
+ * ~0.65 s, so a burst of requests can fill the queue: answer 503 so the
+ * client knows the command was not taken and can retry.
+ */
+static void sendBusy(AsyncWebServerRequest *request) {
+  AsyncWebServerResponse *response =
+      request->beginResponse(503, "text/plain", "Busy: try again shortly.");
+  response->addHeader("Retry-After", "1");
+  request->send(response);
+}
+
+/**
  * Function to be called when the client makes a request to
  * /api/start/zone
  * It checks that all the parameters have been passed and schedules a function
@@ -41,31 +92,21 @@ int getIdFromURL(AsyncWebServerRequest *request, String root) {
  */
 void startZoneRequest(AsyncWebServerRequest *request) {
   if (!(request->hasParam("time"))) {
-    request->send_P(400, "text/plain", "Please include parameter 'time'.");
-  } else {
-    byte num = getIdFromURL(request, "/api/start/zone/");
-    byte time = request->getParam("time")->value().toInt();
-
-    String result;
-    String toReturn;
-    if (!(request->hasParam("result"))) {
-      result = "";
-      toReturn = "\"As you have not specified a 'result' argument, the result "
-                 "of the operation can't be send to you.\"";
-    } else {
-      result = (String)request->getParam("result")->value();
-      toReturn = "\"After the action, the result will be sent to the webhook "
-                 "url you have specified.\"";
-    }
-
-    schedule_function([num, time, result]() { startZone(num, time, result); });
-
-    request->send_P(200, "application/json",
-                    ((String) "{\"status\": \"Request received and processed "
-                              "correctly.\"," +
-                     (String) "\"result\": " + toReturn + "}")
-                        .c_str());
+    request->send(400, "text/plain", "Please include parameter 'time'.");
+    return;
   }
+  int num = getIdFromURL(request, "/api/start/zone/");
+  int time = request->getParam("time")->value().toInt();
+  if (!checkRequest(request, num, 1, 48, "zone") ||
+      !checkRequest(request, time, 1, 240, "time")) {
+    return;
+  }
+  String result = readWebhook(request);
+  if (!schedule_function([num, time, result]() { startZone(num, time, result); })) {
+    sendBusy(request);
+    return;
+  }
+  sendAccepted(request, result);
 }
 
 /**
@@ -77,27 +118,16 @@ void startZoneRequest(AsyncWebServerRequest *request) {
  * @param request request made by the client
  */
 void startProgramRequest(AsyncWebServerRequest *request) {
-
-  String result;
-  String toReturn;
-  if (!(request->hasParam("result"))) {
-    result = "";
-    toReturn = "\"As you have not specified a 'result' argument, the result of "
-               "the operation can't be send to you.\"";
-  } else {
-    result = request->getParam("result")->value();
-    toReturn = "\"After the action, the result will be sent to the webhook url "
-               "you have specified.\"";
+  int num = getIdFromURL(request, "/api/start/program/");
+  if (!checkRequest(request, num, 1, 4, "program")) {
+    return;
   }
-
-  byte num = getIdFromURL(request, "/api/start/program/");
-  schedule_function([num, result]() { startProgram(num, result); });
-
-  request->send_P(
-      200, "application/json",
-      ((String) "{\"status\": \"Request received and processed correctly.\"," +
-       (String) "\"result\": " + toReturn + "}")
-          .c_str());
+  String result = readWebhook(request);
+  if (!schedule_function([num, result]() { startProgram(num, result); })) {
+    sendBusy(request);
+    return;
+  }
+  sendAccepted(request, result);
 }
 
 /**
@@ -109,25 +139,14 @@ void startProgramRequest(AsyncWebServerRequest *request) {
  * @param request request made by the client
  */
 void stopZoneRequest(AsyncWebServerRequest *request) {
-
-  String result;
-  String toReturn;
-  if (!(request->hasParam("result"))) {
-    result = "";
-    toReturn = "\"As you have not specified a 'result' argument, the result of "
-               "the operation can't be send to you.\"";
-  } else {
-    result = request->getParam("result")->value();
-    toReturn = "\"After the action, the result will be sent to the webhook url "
-               "you have specified.\"";
+  int num = getIdFromURL(request, "/api/stop/zone/");
+  if (!checkRequest(request, num, 1, 48, "zone")) {
+    return;
   }
-
-  byte num = getIdFromURL(request, "/api/stop/zone/");
-  schedule_function([num, result]() { stopZone(num, result); });
-
-  request->send_P(
-      200, "application/json",
-      ((String) "{\"status\": \"Request received and processed correctly.\"," +
-       (String) "\"result\": " + toReturn + "}")
-          .c_str());
+  String result = readWebhook(request);
+  if (!schedule_function([num, result]() { stopZone(num, result); })) {
+    sendBusy(request);
+    return;
+  }
+  sendAccepted(request, result);
 }

@@ -2,6 +2,7 @@
 #include <ESP8266WiFi.h>
 
 #include <mqtt.h>
+#include <settings.h>
 #include <web_server_scheduled.h>
 #include <wifi.h>
 
@@ -28,7 +29,8 @@ void mqtt_subscribe_topics() {
 }
 
 void mqtt_connect(const char *MQTT_USER, const char *MQTT_PASSWORD) {
-  bool boot = true;
+  // First connection since power-up says "Rebooted", later ones "Reconnected".
+  static bool boot = true;
   // Attempt to connect
   if (client.connect(HOSTNAME, MQTT_USER, MQTT_PASSWORD, TopicCheckIn.c_str(),
                      0, 0, "Dead Somewhere")) {
@@ -51,16 +53,21 @@ void mqttPublishResult(const char *toSend) {
 
 void mqtt_callback(char *topic, byte *payload, unsigned int length) {
   String newTopic = topic;
-  payload[length] = '\0';
   StaticJsonDocument<200> doc;
-  DeserializationError error = deserializeJson(doc, String((char *)payload));
+  DeserializationError error = deserializeJson(doc, payload, length);
   if (error) {
     Serial.print(F("deserializeJson() failed: "));
     Serial.println(error.f_str());
     return;
   }
   String action = doc["action"];
-  byte time = doc["time"];
+  int time = doc["time"] | 0;
+  if (action == "start" && newTopic.startsWith(TopicZone) &&
+      (time < 1 || time > 240)) {
+    // A missing or out-of-range time would wrap in a byte or stop the zone.
+    Serial.println("MQTT start ignored: time must be 1-240");
+    return;
+  }
   for (byte i = 1; i <= 48; i++) {
     String zone_number = String(i);
     String TopicZoneFull = TopicZone + zone_number;
@@ -82,4 +89,30 @@ void mqtt_callback(char *topic, byte *payload, unsigned int length) {
       }
     }
   };
+}
+/** (Re)configures the client from the saved settings; call after a change. */
+void mqttApplySettings() {
+  client.disconnect();
+  // A broker that does not answer would hold loop() for the default 5 s on
+  // every attempt; zone commands run from loop(), so keep it short.
+  espClient.setTimeout(1000);
+  if (settings.mqttEnable && settings.mqttServer[0]) {
+    client.setServer(settings.mqttServer, settings.mqttPort);
+    client.setCallback(mqtt_callback);
+  }
+}
+
+/** Call from loop(): retries the broker every 10 s; each try waits at most
+ * ~1 s (use an IP address: a name lookup can take longer). */
+void mqttLoop() {
+  static unsigned long lastTry = 0;
+  if (!settings.mqttEnable || !settings.mqttServer[0] ||
+      WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+  if (!client.connected() && (lastTry == 0 || millis() - lastTry >= 10000)) {
+    lastTry = millis();
+    mqtt_connect(settings.mqttUser, settings.mqttPass);
+  }
+  client.loop();
 }

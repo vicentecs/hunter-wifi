@@ -1,5 +1,7 @@
 /**
- * Connect to WiFi or setup a captive portal to configure WiFi parameters.
+ * Wi-Fi: join the saved network; without it, open the ESP's own access point
+ * (with password) so the zones can still be controlled; on request, open the
+ * setup portal to choose another network.
  *
  * First version: July 2020 - Eloi Codina Torras
  */
@@ -7,63 +9,142 @@
 #include <DNSServer.h>
 
 #include <global_config.h>
-#include <mqtt.h>
+#include <settings.h>
 #include <web_server.h>
 #include <wifi.h>
 
-MQTT setup_wifi() {
-  DNSServer dns;
-  MQTT MqttSettings;
-  char MQTT_SERVER[40] = {0};
-  char MQTT_PORT[6] = "1883";
-  char MQTT_USER[100] = {0};
-  char MQTT_PASSWORD[100] = {0};
-  WiFi.persistent(true);
-  AsyncWiFiManagerParameter custom_mqtt_enable("enable", "Enable MQTT (1/0)", 0,
-                                               1);
-  AsyncWiFiManagerParameter custom_mqtt_server("server", "MQTT server",
-                                               MQTT_SERVER, 40);
-  AsyncWiFiManagerParameter custom_mqtt_port("port", "MQTT port", MQTT_PORT, 5);
-  AsyncWiFiManagerParameter custom_mqtt_username("username", "MQTT username",
-                                                 MQTT_USER, 100);
-  AsyncWiFiManagerParameter custom_mqtt_password("password", "MQTT password",
-                                                 MQTT_PASSWORD, 100);
-  AsyncWiFiManager wifiManager(&server, &dns);
-  wifiManager.setSaveConfigCallback(saveConfigCallback);
-  wifiManager.addParameter(&custom_mqtt_enable);
-  wifiManager.addParameter(&custom_mqtt_server);
-  wifiManager.addParameter(&custom_mqtt_port);
-  wifiManager.addParameter(&custom_mqtt_username);
-  wifiManager.addParameter(&custom_mqtt_password);
-  // wifiManager.resetSettings();
-  wifiManager.autoConnect(SSID_AP, PWD_AP);
-  MqttSettings.server = custom_mqtt_server.getValue();
-  String port_number = custom_mqtt_port.getValue();
-  MqttSettings.port = port_number.toInt();
-  MqttSettings.username = custom_mqtt_username.getValue();
-  MqttSettings.password = custom_mqtt_password.getValue();
-  String en = custom_mqtt_enable.getValue();
-  MqttSettings.enable = (bool)en.toInt();
-  return MqttSettings;
+// The ESP's own network uses its own subnet: the default 192.168.4.x of the
+// ESP access point is also a common home LAN range, and with both up at once
+// (AP + station) the two would clash.
+static const IPAddress AP_IP(10, 10, 10, 1);
+static const IPAddress AP_MASK(255, 255, 255, 0);
+
+static const unsigned long STA_CONNECT_MS = 30000;  // wait at boot
+static const unsigned long STA_LOST_MS = 60000;     // before opening the AP
+static const unsigned long STA_STABLE_MS = 30000;   // before closing the AP
+static const unsigned long STA_RETRY_MS = 120000;   // home network retry
+static const unsigned long PORTAL_TIMEOUT_S = 300;
+
+static bool apActive = false;
+
+String apSsid() {
+  char id[8];
+  snprintf(id, sizeof(id), "%04X", (unsigned)(ESP.getChipId() & 0xFFFF));
+  return String(AP_SSID_PREFIX) + id;
 }
 
-/*
- * Checks, every 5 seconds, if WiFi is still active.
- * The first time it detects WiFi is not active, it returns "true".
- * If the next time this function is called (so nextTimeShouldReboot == true),
- * WiFi is still not active, it restarts ESP8266.
- *
- * @param nextTimeShouldReboot should be true if the last time WiFi connection
- * was checked, it was disconnected.
- */
+bool wifiApActive() { return apActive; }
 
-bool checkWifiConnection(bool nextTimeShouldReboot) {
-  delay(5000);
-  if (WiFi.status() != WL_CONNECTED) {
-    if (!nextTimeShouldReboot) {
-      return true;
-    }
-    ESP.restart();
+String wifiApIp() { return AP_IP.toString(); }
+
+/**
+ * Opens the setup portal (SSID_AP) until a network is saved or the timeout
+ * runs out. It takes over the web server, so the caller restarts afterwards.
+ */
+static void runSetupPortal() {
+  DNSServer dns;
+  AsyncWiFiManager wifiManager(&server, &dns);
+  wifiManager.setConfigPortalTimeout(PORTAL_TIMEOUT_S);
+  // Same subnet as the ESP's own network, away from common home ranges.
+  wifiManager.setAPStaticIPConfig(AP_IP, AP_IP, AP_MASK);
+  // The library's debug output would print the portal password on serial.
+  wifiManager.setDebugOutput(false);
+  // Stay in the portal: do not drop back to the old network while the user is
+  // choosing a new one.
+  wifiManager.setTryConnectDuringConfigPortal(false);
+  Serial.printf("Setup portal %s open for %lu s\n", SSID_AP, PORTAL_TIMEOUT_S);
+  wifiManager.startConfigPortal(SSID_AP, settings.apPass);
+}
+
+static void startAccessPoint() {
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAPConfig(AP_IP, AP_IP, AP_MASK);
+  WiFi.softAP(apSsid().c_str(), settings.apPass);
+  // A station that keeps searching hops channels and drops the AP's clients:
+  // retry the home network on a timer instead (wifiLoop).
+  WiFi.setAutoReconnect(false);
+  apActive = true;
+  Serial.printf("Access point %s open at %s\n", apSsid().c_str(),
+                AP_IP.toString().c_str());
+}
+
+static void stopAccessPoint() {
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  apActive = false;
+  Serial.println("Home network back: access point closed");
+}
+
+/** Applies a new access point password at once if the AP is open. */
+void wifiApplyApPassword() {
+  if (apActive) {
+    WiFi.softAP(apSsid().c_str(), settings.apPass);
   }
-  return false;
+}
+
+void setup_wifi() {
+  WiFi.persistent(true);
+  WiFi.hostname(HOSTNAME);
+
+  bool portalAsked = settings.portalOnBoot;
+  if (portalAsked) {
+    // Clear first, so a crash inside the portal cannot loop back into it.
+    settings.portalOnBoot = false;
+    settingsSave();
+  }
+  if (portalAsked || WiFi.SSID().length() == 0) {
+    runSetupPortal();
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.println("Network saved, restarting");
+      ESP.restart();
+    }
+    if (portalAsked) {
+      // Nothing chosen: restart with the network saved before.
+      ESP.restart();
+    }
+    // No network saved at all: open the ESP's own network below.
+  } else {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin();
+    unsigned long start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < STA_CONNECT_MS) {
+      delay(250);
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.printf("Connected to %s\n", WiFi.SSID().c_str());
+      return;
+    }
+    Serial.printf("Could not join %s\n", WiFi.SSID().c_str());
+  }
+  startAccessPoint();
+}
+
+/** Call from loop(): opens or closes the access point as the home network
+ * comes and goes, and retries it while the AP is open. */
+void wifiLoop() {
+  static unsigned long staChangedAt = 0;
+  static bool staWasUp = false;
+  static unsigned long lastRetry = 0;
+
+  bool staUp = WiFi.status() == WL_CONNECTED;
+  if (staUp != staWasUp) {
+    staWasUp = staUp;
+    staChangedAt = millis();
+  }
+  unsigned long since = millis() - staChangedAt;
+
+  if (apActive) {
+    if (staUp && since >= STA_STABLE_MS) {
+      stopAccessPoint();
+    } else if (!staUp && WiFi.SSID().length() > 0 &&
+               millis() - lastRetry >= STA_RETRY_MS) {
+      lastRetry = millis();
+      Serial.printf("Retrying %s\n", WiFi.SSID().c_str());
+      WiFi.begin();
+    }
+  } else if (!staUp && since >= STA_LOST_MS) {
+    startAccessPoint();
+    lastRetry = millis();
+  }
 }

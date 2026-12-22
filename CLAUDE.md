@@ -19,7 +19,18 @@ O fork do marek-polak contém todos os commits do ecodina e mais 44; o clone do 
   - firmware: `pio run -e esp01_1m -t upload --upload-port COMx`
   - arquivos da página: `pio run -e esp01_1m -t uploadfs --upload-port COMx`
 - O `esptool.exe` do penv chamado direto falha com `'esptool' is not a package`; grave sempre via `pio`.
-- `uploadfs` apaga o `config.json`, onde fica a configuração do MQTT (preenchida no portal do WiFiManager, rede `WateringSystemAP`). O Wi-Fi fica na área de configuração do SDK, fora do LittleFS, e sobrevive (confirmado na placa).
+- O Wi-Fi fica na área de configuração do SDK e o MQTT e a senha da rede do ESP na EEPROM (seção abaixo): nenhum dos dois fica no LittleFS, então `uploadfs` e a atualização "Arquivos da página" não os apagam.
+
+## Rede e configuração (`wifi.cpp`, `settings.cpp`, `web_server_config.cpp`)
+
+- **Configuração na EEPROM** (`struct Settings` em `include/settings.h`): MQTT (liga, servidor, porta, usuário, senha), a senha da rede do ESP e o pedido de portal. O setor da EEPROM fica depois do LittleFS, fora dele. Mudou o layout da struct? Troque `SETTINGS_MAGIC`: dados antigos voltam ao padrão. Na primeira vez, um `/config.json` antigo (MQTT do firmware original) é migrado.
+- **Boot:** conecta na rede salva por até 30 s. Sem rede salva, abre o portal. Sem conseguir conectar, abre a **rede própria** `Irrigacao-XXXX` (4 últimos hex do chip; na placa atual `Irrigacao-2AAB`) com senha, servindo a página normal em **`10.10.10.1`**. O ESP fica em AP+STA e tenta a rede da casa a cada 2 min (tentar sem parar faz o rádio pular de canal e derruba quem está na rede do ESP). Com a rede da casa estável por 30 s, a rede própria fecha; perdida por 60 s, ela reabre.
+- **Faixa `10.10.10.x` de propósito:** a rede da casa é `192.168.4.x`, a mesma faixa padrão do AP do ESP; com AP+STA as duas se confundiriam. O portal usa a mesma faixa.
+- **Portal sob demanda:** `POST /api/config/portal` (botão "Reiniciar para configurar o Wi-Fi") grava `portalOnBoot`, reinicia e abre `WateringSystemAP` por 5 min, sem tentar a rede antiga no meio. A flag é apagada antes de abrir, para um travamento não prender o ESP no portal. Sem escolha, reinicia na rede de antes. O portal só configura o Wi-Fi; o MQTT saiu dele e fica na página.
+- **Senha padrão** das duas redes: `irrigacao` (`PWD_AP` em `global_config.h`), trocável em Ajustes (8–63 caracteres). `setDebugOutput(false)` no WiFiManager: o debug dele imprimia a senha na serial.
+- **API:** `GET /api/config` (estado do Wi-Fi, da rede própria e do MQTT; senhas nunca voltam, só `hasPassword`), `POST /api/config/mqtt` (`enable`, `server`, `port`, `user`, `pass` — vazio mantém —, `clear_pass=1`), `POST /api/config/ap` (`pass`). Todos os POST recusam pedido de outro site (403).
+- **MQTT sem travar:** `mqttLoop()` só tenta com o Wi-Fi da casa conectado, a cada 10 s, com espera de conexão de 1 s (`espClient.setTimeout`). Prefira o servidor por IP: resolução de nome pode demorar mais. Testado na placa com o broker fora do ar: a página seguiu respondendo em ~0,1 s.
+- Testado na placa: portal (abre com senha, fecha em 5 min, volta à AVNET) e configuração do MQTT. **Não testado:** a rede própria abrindo com a rede da casa fora do ar.
 
 ## Divisão da flash: `eagle.flash.1m64.ld`
 
@@ -37,6 +48,10 @@ LittleFS começa em `0xEB000` (940 KB) no `1m64`, contra `0xBB000` (748 KB) no `
   Testado na placa (firmware e LittleFS): o ESP responde 200 e reinicia sozinho em ~10 s.
   Pela linha de comando: `curl -H "Expect:" -F "update=@.pio/build/esp01_1m/firmware.bin;filename=firmware.bin" http://192.168.4.138/doUpdate` (para a página, `littlefs.bin` com `filename=spiffs.bin`). Rode `pio run` antes: mudar o `platformio.ini` faz o PlatformIO limpar `.pio/build` e o `firmware.bin` some.
   A OTA é recusada se o ESP iniciou em modo de programação (chave do gravador em GPIO0 = GND).
+  O nome com `littlefs` também vale como LittleFS (útil no formulário de reserva). Um LittleFS que comece com 0xE9 (é firmware) é recusado.
+  No `esp01_1m`, `-DATOMIC_FS_UPDATE`: o LittleFS novo é gravado na área livre e copiado no boot, então envio interrompido não estraga a página. Nos envs d1_mini não cabe (FS de 1–2 MB) e a gravação é no lugar.
+  Se `/index.html(.gz)` faltar, `/home` mostra um formulário mínimo de envio, gerado pelo firmware.
+  Só um envio por vez: outro durante um envio recebe 409. Pedidos de outro site (CSRF: `Sec-Fetch-Site: cross-site` ou `Origin` diferente do Host) recebem 403 na API e na OTA; curl e Home Assistant não mandam esses cabeçalhos e passam.
 - Para testar sem placa: um servidor local que imite essas rotas e sirva `web/index.html` em `/home`.
 - No iPhone, o Safari dá zoom em campos com fonte menor que 16 px; os campos usam 16 px.
 
@@ -51,3 +66,6 @@ Corrigido em relação ao original, que respondia no primeiro pedaço do envio: 
 
 - Removida do `platformio.ini` a dependência `me-no-dev/ESP Async WebServer@^1.2.3`: não existe mais no registro e quebrava o build. A que vale é `ottowinter/ESPAsyncWebServer-esphome`.
 - `REM_PIN` em `global_config.h` agora aceita definição pelo build (`#ifndef`); o padrão continua 16 para o D1 mini.
+- API valida zona 1–48, tempo 1–240 e programa 1–4 e responde 400 fora disso (antes aceitava e o `byte` dava a volta). MQTT `start` sem `time` válido é ignorado.
+- O `loop()` não trava mais com o broker MQTT fora do ar (antes travava para sempre). Webhook (`result=`) só para `http://`, timeout de 2 s.
+- "Parar tudo" na página envia uma parada por zona, em sequência; a API responde 503 quando a fila de 32 comandos do core enche, e a página espera e reenvia a mesma zona.

@@ -26,10 +26,16 @@ WiFiClient wifi;
  * @param webhook url where the information will be sent
  */
 void sendResult(String toSend, String webhook) {
-  http.begin(wifi, webhook);
-  http.addHeader("Content-Type", "application/json");
-  http.POST(toSend);
-  http.end();
+  // Only plain http webhooks work with WiFiClient; keep the timeout short so an
+  // unreachable host does not hold up loop().
+  if (webhook.startsWith("http://")) {
+    http.setTimeout(2000);
+    if (http.begin(wifi, webhook)) {
+      http.addHeader("Content-Type", "application/json");
+      http.POST(toSend);
+      http.end();
+    }
+  }
   mqttPublishResult(toSend.c_str());
 }
 
