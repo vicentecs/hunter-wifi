@@ -2,13 +2,12 @@
 #define GLOBAL_CONFIG_H
 
 #define SERIAL_SPEED 9600
+#ifndef REM_PIN
 #define REM_PIN 16
+#endif
 
-#define SSID_AP    "WateringSystemAP"   // SSID of the AP created to configure WiFi
-#define PWD_AP     ""                   // Password of the AP created to configure WiFi
-#define HOSTNAME "X-CORE"
-
-extern bool shouldSaveConfig;
-void saveConfigCallback ();
+#define SSID_AP    "WateringSystemAP"   // Wi-Fi setup portal
+#define AP_SSID_PREFIX "Irrigacao-"     // ESP's own network when the home one is down
+#define PWD_AP     "irrigacao"          // Default password of both (8+ chars); changeable in Ajustes
 
 #endif

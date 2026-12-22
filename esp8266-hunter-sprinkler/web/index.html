@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f2f5f2">
+<title>Irrigação</title>
+<style>
+:root{
+  --ground:#f2f5f2;--surface:#fff;--raised:#e9ece9;--border:#e1e5e1;--control:#cfd4cf;
+  --text:#0a0a0a;--muted:#5f655f;--accent:#141414;--water:#1d5fbf;--water-pale:#e8eef8;
+  --negative:#c4242a;--positive:#2e7d32;
+  --r-card:8px;--r-ctl:6px;--gap:12px;--pad:20px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--text);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+/* iOS Safari zooms into fields under 16px. System fonts on purpose: the ESP may serve a LAN with no internet. */
+input,select{font-size:16px}
+.bar{display:flex;align-items:center;gap:16px;max-width:720px;margin:0 auto;padding:14px 16px 0}
+.brand{font-weight:600;font-size:16px;margin-right:auto}
+.brand small{font-weight:400;color:var(--muted);font-size:13px;margin-left:6px}
+.tabs{display:flex;gap:4px}
+.tabs a{padding:6px 12px;border-radius:var(--r-ctl);color:var(--muted);text-decoration:none;font-size:14px}
+.tabs a[aria-current=page]{background:var(--raised);color:var(--text)}
+main{max-width:720px;margin:0 auto;padding:20px 16px 120px}
+h1{font-size:24px;font-weight:600;letter-spacing:-.01em;margin:0 0 4px}
+h2{font-size:16px;font-weight:600;margin:0}
+.sub{color:var(--muted);margin:0 0 20px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:var(--pad);margin-bottom:var(--gap)}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px}
+.head span{color:var(--muted);font-size:13px}
+.note{color:var(--muted);font-size:13px;margin:12px 0 0}
+/* status */
+.status{display:grid;grid-template-columns:1fr auto;gap:4px 16px;align-items:center}
+.status .what{font-size:22px;font-weight:600;letter-spacing:-.01em}
+.status.on .what{color:var(--water)}
+.status .when{color:var(--muted);grid-column:1}
+.status .acts{grid-row:1/3;grid-column:2;display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.track{grid-column:1/-1;height:6px;background:var(--water-pale);border-radius:3px;margin-top:12px;overflow:hidden}
+.track i{display:block;height:100%;width:0;background:var(--water);transition:width .4s linear}
+/* controls */
+.btn{appearance:none;border:0;border-radius:var(--r-ctl);height:40px;padding:0 16px;cursor:pointer;
+  background:var(--raised);color:var(--text);font-weight:500;transition:transform .08s,background .15s}
+.btn:hover{background:#dde1dd}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.primary:hover{background:#333}
+.btn.danger{background:var(--negative);color:#fff}
+.btn:disabled{opacity:.45;cursor:default;transform:none}
+.btn.block{width:100%;height:48px;font-size:16px}
+:focus-visible{outline:2px solid var(--water);outline-offset:2px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+#dur{display:grid;grid-template-columns:repeat(5,1fr)}
+#dur button,#dur input{min-width:0;width:100%;padding:0 4px;text-align:center}
+.seg button{appearance:none;border:1px solid var(--control);background:var(--surface);border-radius:var(--r-ctl);
+  min-width:52px;height:38px;padding:0 12px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.seg input{width:84px;height:38px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;background:var(--surface)}
+label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
+.zones{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:6px}
+.zones label{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;border-radius:var(--r-ctl);
+  background:#f7f9f7;cursor:pointer;border:1px solid transparent}
+.zones input{position:absolute;opacity:0;pointer-events:none}
+.zones .n{color:var(--muted);width:22px;text-align:right}
+.zones .run{margin-left:auto;color:var(--water);font-size:13px}
+.zones input:checked+label{border-color:var(--accent);background:var(--surface)}
+.zones input:focus-visible+label{outline:2px solid var(--water);outline-offset:2px}
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--ground);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.dock div{max-width:720px;margin:0 auto;display:flex;gap:8px}
+.dock .block{flex:1}
+.dock #stop1{flex:none;width:auto;padding:0 18px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.check{display:flex;gap:10px;align-items:center;margin:0 0 14px;cursor:pointer}
+.check input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.grid2{display:grid;grid-template-columns:2fr 1fr;gap:0 12px}
+.grid2.even{grid-template-columns:1fr 1fr}
+.netline{margin:0 0 16px}
+.field{display:grid;gap:6px;margin-bottom:14px}
+.field input,.field select{height:40px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;background:var(--surface);width:100%}
+.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.names div{display:flex;align-items:center;gap:8px}
+.names span{color:var(--muted);width:22px;text-align:right;flex:none}
+.names input{height:38px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;width:100%;background:var(--surface)}
+.toast{position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;top:12px;transform:translateY(-16px);opacity:0;visibility:hidden;transition:transform .2s,opacity .2s,visibility .2s;background:var(--accent);color:#fff;
+  padding:10px 16px;border-radius:var(--r-ctl);z-index:9;box-shadow:0 6px 20px rgba(0,0,0,.18)} /* taste-skill-ignore: floating toast */
+.toast.show{transform:none;opacity:1;visibility:visible}
+.toast.err{background:var(--negative)}
+[hidden]{display:none!important}
+@media (min-width:720px){h1{font-size:28px}.status .what{font-size:26px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">Irrigação<small id="host"></small></div>
+  <nav class="tabs"><a href="#regar" id="t-regar">Regar</a><a href="#ajustes" id="t-ajustes">Ajustes</a></nav>
+</header>
+
+<main id="v-regar">
+  <h1>O que está regando</h1>
+  <p class="sub">Ligue uma zona ou um programa do controlador Hunter.</p>
+
+  <section class="card" aria-labelledby="st-h">
+    <h2 id="st-h" hidden>Agora</h2>
+    <div class="status" id="status">
+      <div class="what" id="st-what">Nada regando</div>
+      <div class="when" id="st-when">Nenhum comando enviado deste aparelho.</div>
+      <div class="acts"><button class="btn danger" id="st-stop" hidden>Parar</button>
+        <button class="btn" id="st-all">Parar tudo</button></div>
+      <div class="track" id="st-track" hidden><i id="st-bar"></i></div>
+    </div>
+    <p class="note" id="st-note"></p>
+  </section>
+
+  <section class="card" aria-labelledby="z-h">
+    <div class="head"><h2 id="z-h">Zonas</h2><span id="z-count"></span></div>
+    <label class="lbl" id="d-lbl">Tempo de rega</label>
+    <div class="seg" role="group" aria-labelledby="d-lbl" id="dur">
+      <button type="button" data-m="5">5 min</button><button type="button" data-m="10">10 min</button>
+      <button type="button" data-m="15">15 min</button><button type="button" data-m="30">30 min</button>
+      <input type="number" id="d-custom" min="1" max="240" inputmode="numeric" placeholder="outro" aria-label="Outro tempo em minutos">
+    </div>
+    <ul class="zones" id="zones"></ul>
+  </section>
+
+  <section class="card" aria-labelledby="p-h">
+    <div class="head"><h2 id="p-h">Programas</h2><span>do próprio controlador</span></div>
+    <div class="row">
+      <div class="seg" role="group" aria-label="Programa" id="progs"></div>
+      <button class="btn" id="p-go" style="flex:1;min-width:150px">Iniciar programa</button>
+    </div>
+    <p class="note">Roda o programa com os tempos gravados no controlador.</p>
+  </section>
+
+  <div class="dock"><div><button class="btn block" id="stop1" hidden>Parar</button><button class="btn primary block" id="go" disabled>Escolha uma zona</button></div></div>
+</main>
+
+<main id="v-ajustes" hidden>
+  <h1>Ajustes</h1>
+  <p class="sub">Zonas, rede, MQTT e atualização do ESP.</p>
+
+  <section class="card" aria-labelledby="c-h">
+    <div class="head"><h2 id="c-h">Controlador</h2></div>
+    <div class="row" style="gap:12px">
+      <div class="field" style="flex:1;min-width:140px"><label for="c-zones">Zonas usadas</label>
+        <input type="number" id="c-zones" min="1" max="48" inputmode="numeric"></div>
+      <div class="field" style="flex:1;min-width:140px"><label for="c-progs">Programas</label>
+        <select id="c-progs"><option value="3">A, B e C</option><option value="4">A, B, C e D</option></select></div>
+    </div>
+    <label class="lbl">Nome de cada zona</label>
+    <div class="names" id="names"></div>
+    <p class="note">Ex.: Gramado frente, Horta, Gotejamento fundos. Nomes e quantidades ficam salvos neste navegador.</p>
+  </section>
+
+  <section class="card" aria-labelledby="n-h">
+    <div class="head"><h2 id="n-h">Rede</h2></div>
+    <p class="netline" id="n-line">Lendo a configuração do ESP…</p>
+    <div class="field"><label for="ap-pass">Senha da rede do ESP</label>
+      <input type="password" id="ap-pass" minlength="8" maxlength="63" autocomplete="new-password" placeholder="mantida"></div>
+    <p class="note" id="ap-note" style="margin:-6px 0 14px"></p>
+    <div class="row"><button class="btn" id="ap-save" disabled>Salvar senha</button>
+      <button class="btn" id="portal">Reiniciar para configurar o Wi-Fi</button></div>
+    <p class="note" id="portal-note"></p>
+  </section>
+
+  <section class="card" aria-labelledby="m-h">
+    <div class="head"><h2 id="m-h">MQTT</h2><span id="m-state"></span></div>
+    <label class="check"><input type="checkbox" id="m-en"> Usar MQTT</label>
+    <div class="grid2">
+      <div class="field"><label for="m-server">Servidor</label><input id="m-server" maxlength="63" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex.: 192.168.4.10"></div>
+      <div class="field"><label for="m-port">Porta</label><input type="number" id="m-port" min="1" max="65535" inputmode="numeric"></div>
+    </div>
+    <div class="grid2 even">
+      <div class="field"><label for="m-user">Usuário</label><input id="m-user" maxlength="63" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></div>
+      <div class="field"><label for="m-pass">Senha</label><input type="password" id="m-pass" maxlength="63" autocomplete="new-password"></div>
+    </div>
+    <label class="check" id="m-clear-row" hidden><input type="checkbox" id="m-clear"> Remover a senha salva</label>
+    <button class="btn primary" id="m-save">Salvar MQTT</button>
+    <p class="note" id="m-topics"></p>
+  </section>
+
+  <section class="card" aria-labelledby="u-h">
+    <div class="head"><h2 id="u-h">Atualizar o ESP</h2></div>
+    <div class="seg" role="group" aria-label="O que atualizar" id="u-kind" style="margin-bottom:14px">
+      <button type="button" data-k="fw" aria-pressed="true">Firmware</button>
+      <button type="button" data-k="fs">Arquivos da página</button>
+    </div>
+    <div class="field"><label for="u-file" id="u-hint">Arquivo firmware.bin</label><input type="file" id="u-file" accept=".bin"></div>
+        <button class="btn primary" id="u-go" disabled>Enviar atualização</button>
+    <div class="track" id="u-track" hidden style="margin-top:16px"><i id="u-bar"></i></div>
+    <p class="note" id="u-msg">O ESP reinicia sozinho no fim. Não desligue durante o envio.</p>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+var $=function(id){return document.getElementById(id)};
+var LS=window.localStorage, KEY='hunter-ui';
+var cfg=load();
+function load(){try{var c=JSON.parse(LS.getItem(KEY))||{}}catch(e){c={}}
+  c.zones=c.zones||6;c.progs=c.progs||3;c.names=c.names||{};c.min=c.min||10;return c}
+function save(){try{LS.setItem(KEY,JSON.stringify(cfg))}catch(e){}}
+function zname(n){return cfg.names[n]||('Zona '+n)}
+function hm(t){var d=new Date(t);return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)}
+var PL='ABCD';
+$('host').textContent=location.hostname;
+function showDevice(d){$('host').textContent='serial '+d.serial;document.title='Irrigação '+d.serial;
+  $('m-topics').textContent='Tópicos: '+d.topic+'/zone/N e '+d.topic+'/program/N, com {"action":"start","time":10} ou {"action":"stop"}. Respostas em '+d.topic+'/result.'}
+
+/* toast */
+var tt;function toast(msg,err){var t=$('toast');t.textContent=msg;t.className='toast show'+(err?' err':'');
+  clearTimeout(tt);tt=setTimeout(function(){t.className='toast'+(err?' err':'')},3500)}
+
+/* api */
+function api(path,ok){return fetch(path,{cache:'no-store'}).then(function(r){
+  if(!r.ok)throw new Error(r.status);ok&&ok();}).catch(function(){toast('Sem resposta do controlador. Confira o Wi-Fi.',true);throw 0})}
+
+/* views */
+function route(){var a=location.hash==='#ajustes';$('v-regar').hidden=a;$('v-ajustes').hidden=!a;
+  $('t-regar').setAttribute('aria-current',a?'false':'page');$('t-ajustes').setAttribute('aria-current',a?'page':'false');
+  if(a){renderNames();loadNet()}}
+window.addEventListener('hashchange',route);
+
+/* duration */
+var minutes=cfg.min;
+function renderDur(){[].forEach.call($('dur').querySelectorAll('button'),function(b){
+  b.setAttribute('aria-pressed',String(+b.dataset.m===minutes&&!$('d-custom').value))});updateGo()}
+$('dur').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
+  minutes=+b.dataset.m;$('d-custom').value='';cfg.min=minutes;save();renderDur()});
+$('d-custom').addEventListener('input',function(){var v=Math.round(+this.value);
+  if(v>=1&&v<=240){minutes=v;cfg.min=v;save()}renderDur()});
+if([5,10,15,30].indexOf(minutes)<0)$('d-custom').value=minutes;
+
+/* zones */
+var sel=null;
+function renderZones(){var ul=$('zones'),h='';for(var n=1;n<=cfg.zones;n++){
+  h+='<li><input type="radio" name="z" id="z'+n+'" value="'+n+'"'+(sel===n?' checked':'')+'>'+
+     '<label for="z'+n+'"><span class="n">'+n+'</span><span class="nm"></span><span class="run" data-z="'+n+'"></span></label></li>'}
+  ul.innerHTML=h;for(n=1;n<=cfg.zones;n++)ul.querySelector('#z'+n+'+label .nm').textContent=zname(n);
+  $('z-count').textContent=cfg.zones+(cfg.zones>1?' zonas':' zona');paintRun();updateGo()}
+$('zones').addEventListener('change',function(e){sel=+e.target.value;updateGo()});
+function updateGo(){var b=$('go');var c=$('d-custom').value,ok=!c||(+c>=1&&+c<=240);
+  /* stopping never depends on the time field: "Parar" is its own button */
+  $('stop1').hidden=!sel;$('stop1').setAttribute('aria-label',sel?'Parar '+zname(sel):'Parar');
+  if(!sel){b.disabled=true;b.textContent='Escolha uma zona';return}
+  b.disabled=!ok;b.textContent=ok?('Ligar '+zname(sel)+' por '+minutes+' min'):(+c===0?'Para parar, use Parar':'Tempo entre 1 e 240 min')}
+$('go').addEventListener('click',function(){var z=sel,m=minutes,b=this;b.disabled=true;
+  api('/api/start/zone/'+z+'?time='+m,function(){
+    cfg.last={k:'z',n:z,m:m,t:Date.now()};save();paint();toast(zname(z)+' ligada por '+m+' min')
+  }).catch(function(){}).then(function(){updateGo()})});
+
+/* programs */
+var prog=1;
+function renderProgs(){var h='';for(var i=1;i<=cfg.progs;i++)h+='<button type="button" data-p="'+i+'" aria-pressed="'+(i===prog)+'">'+PL[i-1]+'</button>';
+  $('progs').innerHTML=h;$('p-go').textContent='Iniciar programa '+PL[prog-1]}
+$('progs').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;prog=+b.dataset.p;renderProgs()});
+$('p-go').addEventListener('click',function(){var p=prog,b=this;b.disabled=true;
+  api('/api/start/program/'+p,function(){cfg.last={k:'p',n:p,t:Date.now()};save();paint();toast('Programa '+PL[p-1]+' iniciado')})
+  .catch(function(){}).then(function(){b.disabled=false})});
+
+/* status (estimated: the controller does not report state) */
+function running(){var l=cfg.last;if(!l||l.k!=='z')return null;var end=l.t+l.m*60000;return Date.now()<end?{l:l,end:end}:null}
+function paint(){var l=cfg.last,r=running(),st=$('status');
+  st.className='status'+(r?' on':'');$('st-stop').hidden=!r;$('st-track').hidden=!r;
+  if(r){var left=Math.ceil((r.end-Date.now())/60000);
+    $('st-what').textContent='Regando '+zname(r.l.n);
+    $('st-when').textContent='Termina às '+hm(r.end)+' · faltam '+left+' min';
+    $('st-bar').style.width=(100*(Date.now()-r.l.t)/(r.l.m*60000)).toFixed(1)+'%';
+  }else{$('st-what').textContent='Nada regando';
+    $('st-when').textContent=!l?'Nenhum comando enviado deste aparelho.':
+      l.k==='p'?('Programa '+PL[l.n-1]+' iniciado às '+hm(l.t)+'. O controlador segue os tempos dele.'):
+      l.k==='a'?('Parar enviado para todas as '+l.n+' zonas às '+hm(l.t)+'.'):
+      l.k==='s'||!l.m?('Parar enviado para '+zname(l.n)+' às '+hm(l.t)+'.'):
+      ('Última: '+zname(l.n)+', '+l.m+' min às '+hm(l.t)+'.');}
+  $('st-note').textContent='Parar tudo envia "parar" para as zonas 1 a '+cfg.zones+', inclusive o que o próprio Hunter ligou.';
+  paintRun()}
+function paintRun(){var r=running();[].forEach.call(document.querySelectorAll('.run'),function(s){
+  s.textContent=r&&+s.dataset.z===r.l.n?'regando':''})}
+/* stop = start the zone for 0 min; the controller does not say what is running */
+function stopZone(z,b){b.disabled=true;
+  return api('/api/stop/zone/'+z,function(){cfg.last={k:'s',n:z,t:Date.now()};save();paint();toast(zname(z)+': parar enviado')})
+  .catch(function(){}).then(function(){b.disabled=false})}
+$('st-stop').addEventListener('click',function(){var r=running();if(r)stopZone(r.l.n,this)});
+$('stop1').addEventListener('click',function(){if(sel)stopZone(sel,this)});
+/* "Parar tudo": one stop per configured zone, one at a time (the ESP queues each on the REM bus) */
+$('st-all').addEventListener('click',function(){var b=this,n=1,total=cfg.zones;b.disabled=true;$('st-stop').disabled=true;
+  (function next(){if(n>total){cfg.last={k:'a',n:total,t:Date.now()};save();paint();b.disabled=false;$('st-stop').disabled=false;
+      b.textContent='Parar tudo';toast('Parar enviado para as '+total+' zonas');return}
+    b.textContent='Parando '+n+' de '+total+'…';
+    /* 503 = the ESP's command queue is full: wait for it to drain and resend the same zone */
+    fetch('/api/stop/zone/'+n,{cache:'no-store'}).then(function(r){if(r.status===503){setTimeout(next,1500);return}
+      if(!r.ok)throw 0;n++;next()})
+    .catch(function(){b.disabled=false;$('st-stop').disabled=false;b.textContent='Parar tudo';
+      toast('Parou na zona '+n+' de '+total+': sem resposta do controlador.',true)})})()});
+setInterval(paint,15000);
+
+/* settings */
+function renderNames(){$('c-zones').value=cfg.zones;$('c-progs').value=cfg.progs;var h='';
+  for(var n=1;n<=cfg.zones;n++)h+='<div><span>'+n+'</span><input data-n="'+n+'" maxlength="24" aria-label="Nome da zona '+n+'" placeholder="Zona '+n+'"></div>';
+  $('names').innerHTML=h;[].forEach.call($('names').querySelectorAll('input'),function(i){i.value=cfg.names[i.dataset.n]||''})}
+$('c-zones').addEventListener('change',function(){var v=Math.max(1,Math.min(48,Math.round(+this.value)||1));
+  cfg.zones=v;if(sel>v)sel=null;save();renderNames();renderZones()});
+$('c-progs').addEventListener('change',function(){cfg.progs=+this.value;if(prog>cfg.progs)prog=1;save();renderProgs()});
+$('names').addEventListener('input',function(e){var n=e.target.dataset.n,v=e.target.value.trim();
+  if(v)cfg.names[n]=v;else delete cfg.names[n];save();renderZones();paint()});
+
+/* network and MQTT (stored on the ESP; passwords never come back, only whether one is set) */
+function post(url,data){return fetch(url,{method:'POST',body:new URLSearchParams(data)})
+  .then(function(r){if(r.ok)return r;return r.text().then(function(t){throw new Error(t||r.status)})})}
+function loadNet(){fetch('/api/config',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(c){
+  var w=c.wifi,ap=c.ap,m=c.mqtt;showDevice(c.device);
+  $('n-line').textContent=w.connected?('Conectado a '+w.ssid+' · '+w.ip+' · sinal '+w.rssi+' dBm'):
+    ap.active?((w.ssid?'Sem a rede '+w.ssid+'. ':'Nenhuma rede configurada. ')+'Rede própria ativa: '+ap.ssid+', página em '+ap.ip+'.'):'Sem rede.';
+  $('ap-note').textContent='Vale para a rede própria ('+ap.ssid+', aberta sozinha quando a rede da casa cai) e para o portal '+ap.portal+'. De 8 a 63 caracteres.';
+  $('portal-note').textContent='O ESP reinicia e abre a rede '+ap.portal+' por 5 minutos para você escolher outra rede. Sem escolha, ele volta à rede atual.';
+  $('m-en').checked=m.enable;$('m-server').value=m.server;$('m-port').value=m.port;$('m-user').value=m.user;$('m-pass').value='';
+  $('m-pass').placeholder=m.hasPassword?'mantida':'sem senha';$('m-clear-row').hidden=!m.hasPassword;$('m-clear').checked=false;
+  $('m-state').textContent=!m.enable?'desligado':m.connected?'conectado':'sem conexão com o servidor';
+}).catch(function(){$('n-line').textContent='Não foi possível ler a configuração do ESP.'})}
+$('ap-pass').addEventListener('input',function(){var n=this.value.length;$('ap-save').disabled=n<8||n>63});
+$('ap-save').addEventListener('click',function(){var b=this;b.disabled=true;
+  post('/api/config/ap',{pass:$('ap-pass').value}).then(function(){$('ap-pass').value='';toast('Senha da rede do ESP salva')})
+  .catch(function(e){b.disabled=false;toast('Não salvou: '+e.message,true)})});
+var portalArm=0;
+$('portal').addEventListener('click',function(){var b=this;
+  if(!portalArm){b.className='btn danger';b.textContent='Confirmar: reiniciar agora';
+    portalArm=setTimeout(function(){portalArm=0;b.className='btn';b.textContent='Reiniciar para configurar o Wi-Fi'},5000);return}
+  clearTimeout(portalArm);portalArm=0;b.disabled=true;
+  post('/api/config/portal',{}).then(function(){b.textContent='Reiniciando…';
+    $('portal-note').textContent='Conecte o celular à rede WateringSystemAP com a senha da rede do ESP e escolha a rede da casa. Depois, volte a esta página.'})
+  .catch(function(e){b.disabled=false;b.className='btn';b.textContent='Reiniciar para configurar o Wi-Fi';toast('Não reiniciou: '+e.message,true)})});
+$('m-save').addEventListener('click',function(){var b=this;b.disabled=true;
+  post('/api/config/mqtt',{enable:$('m-en').checked?'1':'0',server:$('m-server').value.trim(),port:$('m-port').value,
+    user:$('m-user').value,pass:$('m-pass').value,clear_pass:$('m-clear').checked?'1':'0'})
+  .then(function(){toast('MQTT salvo');setTimeout(loadNet,3000)})
+  .catch(function(e){toast('Não salvou: '+e.message,true)}).then(function(){b.disabled=false})});
+
+/* update */
+var kind='fw';
+$('u-kind').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;kind=b.dataset.k;
+  [].forEach.call(this.querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',String(x===b))});
+  $('u-hint').textContent=kind==='fw'?'Arquivo firmware.bin':'Arquivo littlefs.bin';
+  /* a file picked for the other kind must not carry over */
+  $('u-file').value='';$('u-go').disabled=true});
+$('u-file').addEventListener('change',function(){$('u-go').disabled=!this.files.length});
+/* a firmware image starts with 0xE9 (0x1F if gzipped); a filesystem image does not */
+function checkFile(f){var n=f.name.toLowerCase();
+  return f.slice(0,1).arrayBuffer().then(function(a){var m=new Uint8Array(a)[0],fwImg=m===0xE9||m===0x1F;
+    if(kind==='fw'&&(!fwImg||/littlefs|spiffs/.test(n)))return 'este arquivo não é um firmware. Para a página, escolha "Arquivos da página".';
+    if(kind==='fs'&&(fwImg||/firmware/.test(n)))return 'este arquivo é um firmware. Escolha "Firmware" ou o littlefs.bin.';
+    return ''})}
+$('u-go').addEventListener('click',function(){var f=$('u-file').files[0],b=this;if(!f)return;
+  checkFile(f).then(function(bad){if(bad){$('u-msg').textContent='Não enviado: '+bad;return}send(f,b)})});
+function send(f,b){
+  /* the firmware writes the page files when the upload's name contains "spiffs" */
+  var fd=new FormData();var k=kind;fd.append('update',f,k==='fs'?'spiffs.bin':'firmware.bin');
+  var x=new XMLHttpRequest();b.disabled=true;$('u-track').hidden=false;$('u-msg').textContent='Enviando…';
+  x.upload.onprogress=function(e){if(e.lengthComputable){var p=Math.round(100*e.loaded/e.total);
+    $('u-bar').style.width=p+'%';$('u-msg').textContent='Enviando… '+p+'%'}};
+  /* the ESP answers only after the whole file arrived: 200 = written, reboots; 500 = error text */
+  x.onloadend=function(){
+    if(x.status!==200){b.disabled=false;$('u-track').hidden=true;
+      var why=x.status?('A atualização falhou: '+(x.responseText||x.status)+'.'):'A conexão caiu durante o envio.';
+      /* page files may be written in place (boards without atomic FS update): never claim nothing changed */
+      $('u-msg').textContent=why+(k==='fw'?' Nada foi trocado; tente de novo.':
+        ' Envie de novo agora, sem recarregar. Se a página não abrir mais, /home mostra um formulário simples de envio.');
+      return}
+    $('u-bar').style.width='100%';$('u-msg').textContent='Gravado. O ESP está reiniciando; a página volta sozinha.';
+    setTimeout(function wait(){fetch('/home',{cache:'no-store'}).then(function(r){if(r.ok)location.reload();else throw 0})
+      .catch(function(){setTimeout(wait,2000)})},6000)};
+  x.open('POST','/doUpdate');x.send(fd)}
+
+/* first paint; old addresses (/zone, /program, /update) land here with a hash */
+renderDur();renderZones();renderProgs();paint();route();
+/* the serial in the header: which controller this page belongs to */
+if(location.hash!=='#ajustes')fetch('/api/config',{cache:'no-store'}).then(function(r){return r.json()}).then(function(c){showDevice(c.device)}).catch(function(){});
+})();
+</script>
+</body>
+</html>

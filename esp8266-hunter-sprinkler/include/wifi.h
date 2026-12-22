@@ -7,9 +7,12 @@
 #include <ESPAsyncTCP.h>
 
 #include <global_config.h>
-#include <mqtt.h>
 
-MQTT setup_wifi();
-bool checkWifiConnection(bool nextTimeShouldReboot);
+void setup_wifi();
+void wifiLoop();
+bool wifiApActive();
+String apSsid();
+String wifiApIp();
+void wifiApplyApPassword();
 
 #endif

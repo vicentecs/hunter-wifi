@@ -8,5 +8,6 @@ extern AsyncWebServer server;
 void setup_WebServer();
 void setup_APIRoutes();
 void handleNotFound(AsyncWebServerRequest *request);
+bool isCrossSite(AsyncWebServerRequest *request);
 
 #endif

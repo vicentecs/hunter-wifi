@@ -7,33 +7,54 @@
 #include <ESP8266mDNS.h>
 #include <ESPAsyncTCP.h>
 
+#include <device.h>
 #include <global_config.h>
 #include <ota.h>
 #include <web_interface.h>
 #include <web_server.h>
 #include <web_server_api.h>
+#include <web_server_config.h>
 
 /**
  * Configure the paths and start the server.
  */
 void setup_WebServer() {
-  if (!MDNS.begin(HOSTNAME)) {
-    Serial.println("Error setting up MDNS responder!");
-    while (1) {
-      delay(1000);
-    }
-  }
-  Serial.println("mDNS responder started");
   setup_APIRoutes();
   server.begin();
-  MDNS.setHostname(HOSTNAME);
-  MDNS.addService("http", "tcp", 80);
+  // Without mDNS the device is still reachable by IP, so keep going.
+  if (MDNS.begin(deviceHostname())) {
+    Serial.println("mDNS responder started");
+    MDNS.addService("http", "tcp", 80);
+  } else {
+    Serial.println("Error setting up MDNS responder!");
+  }
+}
+
+/**
+ * True when a browser sends the request on behalf of another site (CSRF).
+ * Browsers mark those with Sec-Fetch-Site or an Origin that is not this
+ * device; clients such as curl or Home Assistant send neither and pass.
+ */
+bool isCrossSite(AsyncWebServerRequest *request) {
+  if (request->hasHeader("Sec-Fetch-Site") &&
+      request->header("Sec-Fetch-Site") == "cross-site") {
+    return true;
+  }
+  if (request->hasHeader("Origin")) {
+    String origin = request->header("Origin");
+    int start = origin.indexOf("://");
+    String originHost = start < 0 ? origin : origin.substring(start + 3);
+    return !originHost.equalsIgnoreCase(request->host());
+  }
+  return false;
 }
 
 /**
  * Set up all the API routes
  */
 void setup_APIRoutes() {
+  // Before "/api": the server matches path prefixes in registration order.
+  setup_ConfigRoutes();
   server.on("/api/start/zone", HTTP_GET, startZoneRequest);
   server.on("/api/start/program", HTTP_GET, startProgramRequest);
   server.on("/api/stop/zone", HTTP_GET, stopZoneRequest);
@@ -54,7 +75,7 @@ void setup_APIRoutes() {
   server.on("/program", HTTP_GET,
             [](AsyncWebServerRequest *request) { handleRunProgram(request); });
   server.on(
-      "/doUpdate", HTTP_POST, [](AsyncWebServerRequest *request) {},
+      "/doUpdate", HTTP_POST, handleUpdateDone,
       [](AsyncWebServerRequest *request, const String &filename, size_t index,
          uint8_t *data, size_t len, bool final) {
         handleDoUpdate(request, filename, index, data, len, final);
