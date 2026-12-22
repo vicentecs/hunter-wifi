@@ -38,7 +38,7 @@ h2{font-size:16px;font-weight:600;margin:0}
 .status .what{font-size:22px;font-weight:600;letter-spacing:-.01em}
 .status.on .what{color:var(--water)}
 .status .when{color:var(--muted);grid-column:1}
-.status .stop{grid-row:1/3;grid-column:2}
+.status .acts{grid-row:1/3;grid-column:2;display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .track{grid-column:1/-1;height:6px;background:var(--water-pale);border-radius:3px;margin-top:12px;overflow:hidden}
 .track i{display:block;height:100%;width:0;background:var(--water);transition:width .4s linear}
 /* controls */
@@ -69,7 +69,9 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
 .zones input:checked+label{border-color:var(--accent);background:var(--surface)}
 .zones input:focus-visible+label{outline:2px solid var(--water);outline-offset:2px}
 .dock{position:fixed;left:0;right:0;bottom:0;background:var(--ground);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
-.dock div{max-width:720px;margin:0 auto}
+.dock div{max-width:720px;margin:0 auto;display:flex;gap:8px}
+.dock .block{flex:1}
+.dock #stop1{flex:none;width:auto;padding:0 18px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .field{display:grid;gap:6px;margin-bottom:14px}
 .field input,.field select{height:40px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;background:var(--surface);width:100%}
@@ -101,9 +103,11 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
     <div class="status" id="status">
       <div class="what" id="st-what">Nada regando</div>
       <div class="when" id="st-when">Nenhum comando enviado deste aparelho.</div>
-      <button class="btn danger stop" id="st-stop" hidden>Parar</button>
+      <div class="acts"><button class="btn danger" id="st-stop" hidden>Parar</button>
+        <button class="btn" id="st-all">Parar tudo</button></div>
       <div class="track" id="st-track" hidden><i id="st-bar"></i></div>
     </div>
+    <p class="note" id="st-note"></p>
   </section>
 
   <section class="card" aria-labelledby="z-h">
@@ -126,7 +130,7 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
     <p class="note">Roda o programa com os tempos gravados no controlador.</p>
   </section>
 
-  <div class="dock"><div><button class="btn primary block" id="go" disabled>Escolha uma zona</button></div></div>
+  <div class="dock"><div><button class="btn block" id="stop1" hidden>Parar</button><button class="btn primary block" id="go" disabled>Escolha uma zona</button></div></div>
 </main>
 
 <main id="v-ajustes" hidden>
@@ -207,8 +211,10 @@ function renderZones(){var ul=$('zones'),h='';for(var n=1;n<=cfg.zones;n++){
   $('z-count').textContent=cfg.zones+(cfg.zones>1?' zonas':' zona');paintRun();updateGo()}
 $('zones').addEventListener('change',function(e){sel=+e.target.value;updateGo()});
 function updateGo(){var b=$('go');var c=$('d-custom').value,ok=!c||(+c>=1&&+c<=240);
+  /* stopping never depends on the time field: "Parar" is its own button */
+  $('stop1').hidden=!sel;$('stop1').setAttribute('aria-label',sel?'Parar '+zname(sel):'Parar');
   if(!sel){b.disabled=true;b.textContent='Escolha uma zona';return}
-  b.disabled=!ok;b.textContent=ok?('Ligar '+zname(sel)+' por '+minutes+' min'):'Tempo entre 1 e 240 min'}
+  b.disabled=!ok;b.textContent=ok?('Ligar '+zname(sel)+' por '+minutes+' min'):(+c===0?'Para parar, use Parar':'Tempo entre 1 e 240 min')}
 $('go').addEventListener('click',function(){var z=sel,m=minutes,b=this;b.disabled=true;
   api('/api/start/zone/'+z+'?time='+m,function(){
     cfg.last={k:'z',n:z,m:m,t:Date.now()};save();paint();toast(zname(z)+' ligada por '+m+' min')
@@ -234,13 +240,27 @@ function paint(){var l=cfg.last,r=running(),st=$('status');
   }else{$('st-what').textContent='Nada regando';
     $('st-when').textContent=!l?'Nenhum comando enviado deste aparelho.':
       l.k==='p'?('Programa '+PL[l.n-1]+' iniciado às '+hm(l.t)+'. O controlador segue os tempos dele.'):
-      ('Última: '+zname(l.n)+', '+(l.m?l.m+' min às '+hm(l.t):'parada às '+hm(l.t))+'.');}
+      l.k==='a'?('Parar enviado para todas as '+l.n+' zonas às '+hm(l.t)+'.'):
+      l.k==='s'||!l.m?('Parar enviado para '+zname(l.n)+' às '+hm(l.t)+'.'):
+      ('Última: '+zname(l.n)+', '+l.m+' min às '+hm(l.t)+'.');}
+  $('st-note').textContent='Parar tudo envia "parar" para as zonas 1 a '+cfg.zones+', inclusive o que o próprio Hunter ligou.';
   paintRun()}
 function paintRun(){var r=running();[].forEach.call(document.querySelectorAll('.run'),function(s){
   s.textContent=r&&+s.dataset.z===r.l.n?'regando':''})}
-$('st-stop').addEventListener('click',function(){var r=running();if(!r)return;var b=this;b.disabled=true;
-  api('/api/stop/zone/'+r.l.n,function(){cfg.last={k:'z',n:r.l.n,m:0,t:Date.now()};save();paint();toast(zname(r.l.n)+' parada')})
-  .catch(function(){}).then(function(){b.disabled=false})});
+/* stop = start the zone for 0 min; the controller does not say what is running */
+function stopZone(z,b){b.disabled=true;
+  return api('/api/stop/zone/'+z,function(){cfg.last={k:'s',n:z,t:Date.now()};save();paint();toast(zname(z)+': parar enviado')})
+  .catch(function(){}).then(function(){b.disabled=false})}
+$('st-stop').addEventListener('click',function(){var r=running();if(r)stopZone(r.l.n,this)});
+$('stop1').addEventListener('click',function(){if(sel)stopZone(sel,this)});
+/* "Parar tudo": one stop per configured zone, one at a time (the ESP queues each on the REM bus) */
+$('st-all').addEventListener('click',function(){var b=this,n=1,total=cfg.zones;b.disabled=true;$('st-stop').disabled=true;
+  (function next(){if(n>total){cfg.last={k:'a',n:total,t:Date.now()};save();paint();b.disabled=false;$('st-stop').disabled=false;
+      b.textContent='Parar tudo';toast('Parar enviado para as '+total+' zonas');return}
+    b.textContent='Parando '+n+' de '+total+'…';
+    fetch('/api/stop/zone/'+n,{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;n++;next()})
+    .catch(function(){b.disabled=false;$('st-stop').disabled=false;b.textContent='Parar tudo';
+      toast('Parou na zona '+n+' de '+total+': sem resposta do controlador.',true)})})()});
 setInterval(paint,15000);
 
 /* settings */
