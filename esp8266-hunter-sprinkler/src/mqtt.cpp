@@ -4,10 +4,10 @@
 #include <device.h>
 #include <mqtt.h>
 #include <relay.h>
-#include <climate.h>
 #include <settings.h>
 #include <web_server_scheduled.h>
 #include <wifi.h>
+#include <ws_client.h>
 
 // Topics are hunter/<serial>/..., so several controllers can share a broker.
 // Filled in by mqttInitTopics(): the chip id is read at run time.
@@ -16,9 +16,8 @@ String TopicCheckIn;
 String TopicResult;
 String TopicZone;
 String TopicProgram;
-String TopicSensor;
-String TopicSensorState;
-String TopicClimate;
+String TopicRelay;
+String TopicRelayState;
 
 static void mqttInitTopics() {
   if (device_hostname.length()) {
@@ -30,13 +29,18 @@ static void mqttInitTopics() {
   TopicResult = base + "/result";
   TopicZone = base + "/zone/";
   TopicProgram = base + "/program/";
-  TopicSensor = base + "/sensor";
-  TopicSensorState = base + "/sensor/state";
-  TopicClimate = base + "/climate";
+  // /sensor is the temperature and humidity reading (sensor.cpp).
+  TopicRelay = base + "/relay";
+  TopicRelayState = base + "/relay/state";
 }
 
 WiFiClient espClient;
+// MQTT over WebSocket, used when the server is written as ws://host/path
+// (plain, e.g. a Cloudflare Tunnel on port 80) or wss://host/path (TLS, 443).
+WsClient wsClient;
 PubSubClient client(espClient);
+// PubSubClient keeps a pointer to the host, so it lives here.
+static char mqttHost[sizeof(settings.mqttServer)];
 
 void mqtt_subscribe_topics() {
   for (int i = 1; i <= 48; i++) {
@@ -51,27 +55,14 @@ void mqtt_subscribe_topics() {
   };
   // Always subscribed: the relay can be enabled in Ajustes while connected;
   // the callback ignores the topic on a unit without one.
-  client.subscribe(TopicSensor.c_str());
+  client.subscribe(TopicRelay.c_str());
 }
 
-/** Retained "suspended" or "active" on hunter/<serial>/sensor/state, so a
+/** Retained "suspended" or "active" on hunter/<serial>/relay/state, so a
  * subscriber learns the relay state as soon as it connects. */
-/** Retained {"temperature":24.0,"humidity":61.0} on hunter/<serial>/climate,
- * after every new DHT11 reading (30 s). */
-void mqttPublishClimate() {
-  const ClimateReading &c = climateLast();
-  if (!c.valid || !client.connected()) {
-    return;
-  }
-  char msg[64];
-  snprintf(msg, sizeof(msg), "{\"temperature\":%.1f,\"humidity\":%.0f}",
-           c.temperature, c.humidity);
-  client.publish(TopicClimate.c_str(), msg, true);
-}
-
-void mqttPublishSensorState() {
+void mqttPublishRelayState() {
   if (relayAvailable() && client.connected()) {
-    client.publish(TopicSensorState.c_str(),
+    client.publish(TopicRelayState.c_str(),
                    relaySuspended() ? "suspended" : "active", true);
   }
 }
@@ -92,8 +83,7 @@ void mqtt_connect(const char *MQTT_USER, const char *MQTT_PASSWORD) {
     }
     // ... and resubscribe
     mqtt_subscribe_topics();
-    mqttPublishSensorState();
-    mqttPublishClimate();
+    mqttPublishRelayState();
   }
 }
 
@@ -111,11 +101,11 @@ void mqtt_callback(char *topic, byte *payload, unsigned int length) {
     return;
   }
   String action = doc["action"];
-  if (newTopic == TopicSensor) {
+  if (newTopic == TopicRelay) {
     // {"action":"suspend"} opens the Hunter's sensor loop, "resume" closes it.
     if (action == "suspend" || action == "resume") {
       relaySetSuspended(action == "suspend");
-      mqttPublishSensorState();
+      mqttPublishRelayState();
     }
     return;
   }
@@ -155,8 +145,24 @@ void mqttApplySettings() {
   // A broker that does not answer would hold loop() for the default 5 s on
   // every attempt; zone commands run from loop(), so keep it short.
   espClient.setTimeout(1000);
+  wsClient.setTimeout(2000);
   if (settings.mqttEnable && settings.mqttServer[0]) {
-    client.setServer(settings.mqttServer, settings.mqttPort);
+    String server = settings.mqttServer;
+    bool tls = server.startsWith("wss://");
+    if (tls || server.startsWith("ws://")) {
+      // ws(s)://host/path: host for DNS and the Host header, path for the GET.
+      server = server.substring(tls ? 6 : 5);
+      int slash = server.indexOf('/');
+      String path = slash >= 0 ? server.substring(slash) : String("/");
+      server = slash >= 0 ? server.substring(0, slash) : server;
+      wsClient.setPath(path.c_str());
+      wsClient.setSecure(tls);
+      client.setClient(wsClient);
+    } else {
+      client.setClient(espClient);
+    }
+    strlcpy(mqttHost, server.c_str(), sizeof(mqttHost));
+    client.setServer(mqttHost, settings.mqttPort);
     client.setCallback(mqtt_callback);
   }
 }

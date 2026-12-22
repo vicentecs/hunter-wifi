@@ -9,7 +9,7 @@
 #include <mqtt.h>
 #include <ota.h>
 #include <relay.h>
-#include <climate.h>
+#include <sensor.h>
 #include <settings.h>
 #include <web_server.h>
 #include <web_server_config.h>
@@ -49,45 +49,36 @@ static void addHardware(JsonDocument &doc) {
   } else {
     hw["relayPin"] = nullptr;
   }
-  if (climatePin() >= 0) {
-    hw["dhtPin"] = pinName(climatePin());
+  if (sensorPin() >= 0) {
+    hw["dhtPin"] = pinName(sensorPin());
   } else {
     hw["dhtPin"] = nullptr;
   }
   hw["relay"] = relayAvailable();
-  hw["dht"] = climateAvailable();
+  hw["dht"] = sensorAvailable();
 }
 
-/** "climate": {available, temperature, humidity, age (s)}; values only after
- * the first good reading. */
-static void addClimate(JsonDocument &doc) {
-  JsonObject climate = doc.createNestedObject("climate");
-  climate["available"] = climateAvailable();
-  const ClimateReading &c = climateLast();
-  if (c.valid) {
-    climate["temperature"] = round(c.temperature * 10) / 10.0;
-    climate["humidity"] = round(c.humidity);
-    climate["age"] = (millis() - c.at) / 1000;
-  }
-}
-
-/** GET /api/climate: just the DHT11 reading, for the page to refresh. */
-static void getClimate(AsyncWebServerRequest *request) {
-  StaticJsonDocument<192> doc;
-  addClimate(doc);
-  addHardware(doc);
+/** GET /api/sensor: just the temperature and humidity, for the page to
+ * refresh. */
+static void getSensor(AsyncWebServerRequest *request) {
+  StaticJsonDocument<256> doc;
+  sensorToJson(doc.to<JsonObject>());
   String body;
-  serializeJson(doc["climate"], body);
+  serializeJson(doc["sensor"], body);
   request->send(200, "application/json", body);
 }
 
 /** GET /api/config */
 static void getConfig(AsyncWebServerRequest *request) {
-  DynamicJsonDocument doc(1280);
+  DynamicJsonDocument doc(1536);
   JsonObject device = doc.createNestedObject("device");
   device["serial"] = deviceSerial();
   device["hostname"] = deviceHostname();
   device["topic"] = "hunter/" + deviceSerial();
+  // Free heap and the largest free block: TLS needs ~17 KB in one piece.
+  device["heap"] = ESP.getFreeHeap();
+  device["heapMaxBlock"] = ESP.getMaxFreeBlockSize();
+  sensorToJson(doc.as<JsonObject>());
   JsonObject wifi = doc.createNestedObject("wifi");
   wifi["ssid"] = WiFi.SSID();
   wifi["connected"] = WiFi.status() == WL_CONNECTED;
@@ -107,10 +98,10 @@ static void getConfig(AsyncWebServerRequest *request) {
   mqtt["user"] = settings.mqttUser;
   mqtt["hasPassword"] = settings.mqttPass[0] != '\0';
   mqtt["connected"] = client.connected();
-  JsonObject sensor = doc.createNestedObject("sensor");
-  sensor["available"] = relayAvailable();
-  sensor["suspended"] = relaySuspended();
-  addClimate(doc);
+  JsonObject relay = doc.createNestedObject("relay");
+  relay["available"] = relayAvailable();
+  relay["suspended"] = relaySuspended();
+  addHardware(doc);
   String body;
   serializeJson(doc, body);
   request->send(200, "application/json", body);
@@ -182,9 +173,9 @@ static void postPortal(AsyncWebServerRequest *request) {
   requestReboot();
 }
 
-/** POST /api/sensor: suspend=1 opens the Hunter's sensor loop (watering
+/** POST /api/relay: suspend=1 opens the Hunter's sensor loop (watering
  * suspended), suspend=0 closes it. Answers the new state. */
-static void postSensor(AsyncWebServerRequest *request) {
+static void postRelay(AsyncWebServerRequest *request) {
   if (!allowPost(request)) {
     return;
   }
@@ -198,7 +189,7 @@ static void postSensor(AsyncWebServerRequest *request) {
     return;
   }
   relaySetSuspended(v == "1");
-  mqttPublishSensorState();
+  mqttPublishRelayState();
   request->send(200, "application/json",
                 relaySuspended() ? "{\"suspended\":true}" : "{\"suspended\":false}");
 }
@@ -216,24 +207,24 @@ static void postHardware(AsyncWebServerRequest *request) {
     request->send(400, "text/plain", "relay e dht: 0 ou 1.");
     return;
   }
-  if ((relay == "1" && relayPin() < 0) || (dht == "1" && climatePin() < 0)) {
+  if ((relay == "1" && relayPin() < 0) || (dht == "1" && sensorPin() < 0)) {
     request->send(400, "text/plain", "Esta placa não tem pino para esse acessório.");
     return;
   }
   if (relay.length() && (relay == "1") != relayAvailable()) {
     relaySetEnabled(relay == "1");
-    mqttPublishSensorState();
+    mqttPublishRelayState();
   }
-  if (dht.length() && (dht == "1") != climateAvailable()) {
-    climateSetEnabled(dht == "1");
+  if (dht.length() && (dht == "1") != sensorAvailable()) {
+    sensorSetEnabled(dht == "1");
   }
   request->send(200, "application/json", "{\"saved\":true}");
 }
 
 void setup_ConfigRoutes() {
   server.on("/api/config/hw", HTTP_POST, postHardware);
-  server.on("/api/sensor", HTTP_POST, postSensor);
-  server.on("/api/climate", HTTP_GET, getClimate);
+  server.on("/api/relay", HTTP_POST, postRelay);
+  server.on("/api/sensor", HTTP_GET, getSensor);
   server.on("/api/config/mqtt", HTTP_POST, postMqtt);
   server.on("/api/config/ap", HTTP_POST, postAp);
   server.on("/api/config/portal", HTTP_POST, postPortal);

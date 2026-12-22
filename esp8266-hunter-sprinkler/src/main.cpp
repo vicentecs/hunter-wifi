@@ -7,8 +7,8 @@
 #include <device.h>
 #include <mqtt.h>
 #include <relay.h>
-#include <climate.h>
 #include <ota.h>
+#include <sensor.h>
 #include <settings.h>
 #include <web_server.h>
 #include <wifi.h>
@@ -37,6 +37,7 @@ void setup() {
   setup_wifi();
   setup_WebServer();
   mqttApplySettings();
+  sensorSetup();
 
   Serial.print("\nIP address: ");
   Serial.println(wifiApActive() ? wifiApIp() : WiFi.localIP().toString());
@@ -52,9 +53,7 @@ void loop() {
   // reboot both run from loop().
   wifiLoop();
   mqttLoop();
-  if (climateLoop()) {
-    mqttPublishClimate();
-  }
   MDNS.update();
   otaLoop();
+  sensorLoop();
 }
