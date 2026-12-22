@@ -23,7 +23,7 @@ O fork do marek-polak contém todos os commits do ecodina e mais 44; o clone do 
 
 ## Serial do ESP (`device.cpp`)
 
-Não existe mais nome fixo (`X-CORE` saiu). Cada ESP se identifica pelo **serial**: os 4 últimos hex do chip id, que são o fim do MAC (`60:01:94:0b:2a:ab` → `2AAB`). Ele dá os tópicos MQTT (`hunter/2AAB/zone/N`, `/program/N`, `/result`, `/checkIn`), o ID de cliente MQTT e o endereço (`hunter-2aab`), o mDNS (`hunter-2aab.local`) e a rede própria (`Irrigacao-2AAB`). Assim vários Hunters dividem a mesma rede e o mesmo broker. 4 hex bastam para poucos controladores (escolha do usuário); trocar o ESP muda o serial e os tópicos. A página mostra o serial no topo e os tópicos reais em Ajustes → MQTT.
+Não existe mais nome fixo (`X-CORE` saiu). Cada ESP se identifica pelo **serial**: os 4 últimos hex do chip id, que são o fim do MAC (`60:01:94:0b:2a:ab` → `2AAB`). Ele dá os tópicos MQTT (`hunter/2AAB/zone/N`, `/program/N`, `/result`, `/checkIn`), o ID de cliente MQTT e o endereço (`hunter-2aab`), o mDNS (`hunter-2aab.local`) e a rede própria (`Irrigacao-2AAB`). Assim vários Hunters dividem a mesma rede e o mesmo broker. 4 hex bastam para poucos controladores (escolha do usuário); trocar o ESP muda o serial e os tópicos. A página mostra o serial no topo e os tópicos reais em Ajustes → MQTT. Confirmado na placa: `/api/config` devolve `"serial":"2AAB"` e `hunter-2aab.local` responde; `X-CORE.local` não existe mais.
 
 ## Rede e configuração (`wifi.cpp`, `settings.cpp`, `web_server_config.cpp`)
 
@@ -73,3 +73,10 @@ Corrigido em relação ao original, que respondia no primeiro pedaço do envio: 
 - API valida zona 1–48, tempo 1–240 e programa 1–4 e responde 400 fora disso (antes aceitava e o `byte` dava a volta). MQTT `start` sem `time` válido é ignorado.
 - O `loop()` não trava mais com o broker MQTT fora do ar (antes travava para sempre). Webhook (`result=`) só para `http://`, timeout de 2 s.
 - "Parar tudo" na página envia uma parada por zona, em sequência; a API responde 503 quando a fila de 32 comandos do core enche, e a página espera e reenvia a mesma zona.
+
+## Pendências (testar quando o Hunter estiver ligado ao ESP)
+
+- **Parar e Parar tudo no controlador:** "parar" no protocolo do controle remoto é ligar a zona com 0 min (`stopZone` = `startZone(zone, 0)`). Ainda não se viu o Hunter obedecer, nem se "Parar tudo" durante um programa cancela o programa inteiro ou só pula para a próxima zona.
+- **Ligar zona e programa** pelo ESP-01 no GPIO3: o protocolo só foi exercitado sem o Hunter na ponta.
+- **Rede própria:** abrir com a rede da casa fora do ar (desligar o roteador ~2 min e procurar `Irrigacao-2AAB`, página em `10.10.10.1`).
+- Ideias discutidas e não feitas: adiar ou pular agendamento (só pela entrada de sensor de chuva, com relé; o REM não tem atraso por chuva) e ler o estado do Hunter (o REM é de mão única; precisaria medir as saídas de 24 VAC, e o ESP-01 não tem pinos para isso).
