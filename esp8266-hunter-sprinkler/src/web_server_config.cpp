@@ -75,6 +75,8 @@ static void getConfig(AsyncWebServerRequest *request) {
   device["serial"] = deviceSerial();
   device["hostname"] = deviceHostname();
   device["topic"] = "hunter/" + deviceSerial();
+  device["board"] = deviceBoard();
+  device["fw"] = firmwareVersion();
   // Free heap and the largest free block: TLS needs ~17 KB in one piece.
   device["heap"] = ESP.getFreeHeap();
   device["heapMaxBlock"] = ESP.getMaxFreeBlockSize();
@@ -162,6 +164,23 @@ static void postAp(AsyncWebServerRequest *request) {
   wifiApplyApPassword();
 }
 
+/** POST /api/config/factory, confirm=APAGAR: erases every setting of this ESP
+ * (MQTT, its network password, accessories, the saved home network) and
+ * reboots into the setup portal. The page asks for confirmation first. */
+static void postFactory(AsyncWebServerRequest *request) {
+  if (!allowPost(request)) {
+    return;
+  }
+  if (postParam(request, "confirm") != "APAGAR") {
+    request->send(400, "text/plain", "Confirme com APAGAR.");
+    return;
+  }
+  settingsFactoryReset();
+  wifiForgetNetwork();
+  request->send(200, "application/json", "{\"reset\":true}");
+  requestReboot();
+}
+
 /** POST /api/config/portal: reboot into the Wi-Fi setup portal. */
 static void postPortal(AsyncWebServerRequest *request) {
   if (!allowPost(request)) {
@@ -218,6 +237,7 @@ static void postHardware(AsyncWebServerRequest *request) {
   if (dht.length() && (dht == "1") != sensorAvailable()) {
     sensorSetEnabled(dht == "1");
   }
+  mqttPublishInfo();
   request->send(200, "application/json", "{\"saved\":true}");
 }
 
@@ -228,5 +248,6 @@ void setup_ConfigRoutes() {
   server.on("/api/config/mqtt", HTTP_POST, postMqtt);
   server.on("/api/config/ap", HTTP_POST, postAp);
   server.on("/api/config/portal", HTTP_POST, postPortal);
+  server.on("/api/config/factory", HTTP_POST, postFactory);
   server.on("/api/config", HTTP_GET, getConfig);
 }

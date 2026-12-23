@@ -73,3 +73,8 @@ void settingsSave() {
   EEPROM.put(0, settings);
   EEPROM.commit();
 }
+
+void settingsFactoryReset() {
+  settingsDefaults();
+  settingsSave();
+}

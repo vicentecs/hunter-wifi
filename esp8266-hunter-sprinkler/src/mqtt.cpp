@@ -4,6 +4,7 @@
 #include <device.h>
 #include <mqtt.h>
 #include <relay.h>
+#include <sensor.h>
 #include <settings.h>
 #include <web_server_scheduled.h>
 #include <wifi.h>
@@ -16,6 +17,7 @@ String TopicCheckIn;
 String TopicResult;
 String TopicZone;
 String TopicProgram;
+String TopicInfo;
 String TopicRelay;
 String TopicRelayState;
 
@@ -30,6 +32,7 @@ static void mqttInitTopics() {
   TopicZone = base + "/zone/";
   TopicProgram = base + "/program/";
   // /sensor is the temperature and humidity reading (sensor.cpp).
+  TopicInfo = base + "/info";
   TopicRelay = base + "/relay";
   TopicRelayState = base + "/relay/state";
 }
@@ -58,6 +61,60 @@ void mqtt_subscribe_topics() {
   client.subscribe(TopicRelay.c_str());
 }
 
+// Broker connections since boot and failed attempts, for the diagnostics.
+static unsigned mqttConnects = 0;
+static unsigned mqttFailures = 0;
+
+/** Retained on hunter/<serial>/info at every connect and when the accessories
+ * change: what the panel shows about this ESP (the buffer is raised to 384
+ * bytes in mqttApplySettings; PubSubClient's default 256 is too tight). */
+void mqttPublishInfo() {
+  if (!client.connected()) {
+    return;
+  }
+  StaticJsonDocument<512> doc;
+  doc["board"] = deviceBoard();
+  doc["flash"] = ESP.getFlashChipRealSize() / 1024;  // KB
+  doc["fw"] = firmwareVersion();
+  doc["mac"] = WiFi.macAddress();
+  doc["ip"] = WiFi.localIP().toString();
+  doc["rssi"] = WiFi.RSSI();
+  doc["relay"] = relayAvailable();
+  doc["dht"] = sensorAvailable();
+  doc["ssid"] = WiFi.SSID();
+  doc["reset"] = ESP.getResetReason();  // why the ESP last started
+  doc["core"] = ESP.getCoreVersion();
+  doc["cpu"] = ESP.getCpuFreqMHz();
+  char msg[340];
+  size_t n = serializeJson(doc, msg, sizeof(msg));
+  client.publish(TopicInfo.c_str(), (const uint8_t *)msg, n, true);
+}
+
+/** Every minute while connected, not retained: signal, uptime, memory and
+ * how often the network and the broker dropped. */
+void mqttStatsLoop() {
+  static unsigned long last = 0;
+  if (!client.connected() || (last && millis() - last < 60000)) {
+    return;
+  }
+  last = millis();
+  StaticJsonDocument<256> doc;
+  doc["up"] = millis() / 1000;  // s since boot (wraps after 49 days)
+  doc["rssi"] = WiFi.RSSI();
+  doc["ch"] = WiFi.channel();
+  doc["heap"] = ESP.getFreeHeap();
+  doc["blk"] = ESP.getMaxFreeBlockSize();
+  doc["frag"] = ESP.getHeapFragmentation();  // %
+  doc["wdrop"] = wifiDropCount();
+  doc["mconn"] = mqttConnects;
+  doc["mfail"] = mqttFailures;
+  doc["ap"] = wifiApActive();
+  char msg[240];
+  size_t n = serializeJson(doc, msg, sizeof(msg));
+  String topic = "hunter/" + device_hostname + "/stats";
+  client.publish(topic.c_str(), (const uint8_t *)msg, n, false);
+}
+
 /** Retained "suspended" or "active" on hunter/<serial>/relay/state, so a
  * subscriber learns the relay state as soon as it connects. */
 void mqttPublishRelayState() {
@@ -73,6 +130,7 @@ void mqtt_connect(const char *MQTT_USER, const char *MQTT_PASSWORD) {
   // Attempt to connect
   if (client.connect(deviceHostname().c_str(), MQTT_USER, MQTT_PASSWORD, TopicCheckIn.c_str(),
                      0, 0, "Dead Somewhere")) {
+    mqttConnects++;
     // Once connected, publish an announcement...
     if (boot == false) {
       client.publish(TopicCheckIn.c_str(), "Reconnected");
@@ -83,7 +141,10 @@ void mqtt_connect(const char *MQTT_USER, const char *MQTT_PASSWORD) {
     }
     // ... and resubscribe
     mqtt_subscribe_topics();
+    mqttPublishInfo();
     mqttPublishRelayState();
+  } else {
+    mqttFailures++;
   }
 }
 
@@ -145,6 +206,7 @@ void mqttApplySettings() {
   // A broker that does not answer would hold loop() for the default 5 s on
   // every attempt; zone commands run from loop(), so keep it short.
   espClient.setTimeout(1000);
+  client.setBufferSize(384);  // /info is ~250 bytes with its topic
   wsClient.setTimeout(2000);
   if (settings.mqttEnable && settings.mqttServer[0]) {
     String server = settings.mqttServer;

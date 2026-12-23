@@ -32,6 +32,8 @@ extern Settings settings;
 
 void settingsLoad();
 void settingsSave();
+// Back to the factory values (MQTT, passwords, accessories) and saves them.
+void settingsFactoryReset();
 // Copies a String into a fixed field, truncating to fit.
 void settingsCopy(char *dst, size_t size, const String &src);
 

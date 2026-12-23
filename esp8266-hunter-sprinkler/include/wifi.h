@@ -14,5 +14,11 @@ bool wifiApActive();
 String apSsid();
 String wifiApIp();
 void wifiApplyApPassword();
+// Forgets the home network saved in the Wi-Fi SDK area (the next boot opens
+// the setup portal).
+void wifiForgetNetwork();
+
+// Times the home network dropped since boot (for the panel's diagnostics).
+unsigned wifiDropCount();
 
 #endif

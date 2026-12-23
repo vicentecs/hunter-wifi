@@ -31,7 +31,7 @@ int WsClient::connect(const char *host, uint16_t port) {
   if (_tcp == &_secure) {
     // Cloudflare does not negotiate smaller TLS records: 16 KB to receive.
     _secure.setInsecure();
-    _secure.setBufferSizes(16384, 512);
+    _secure.setBufferSizes(8192, 512);
   }
 #endif
   if (!_tcp->connect(host, port)) {

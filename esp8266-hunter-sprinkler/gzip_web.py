@@ -20,3 +20,11 @@ for name in sorted(os.listdir(src_dir)):
         with open(dst, "wb") as f:
             f.write(packed)
         print("gzip_web: %s %d -> %d bytes" % (name, len(raw), len(packed)))
+
+# Firmware version = build time, written to a header only device.cpp includes,
+# so a new version recompiles one file instead of the whole project.
+import time as _time
+_ver = _time.strftime("%y.%m.%d.%H%M")
+_hdr = os.path.join(root, "include", "fw_version.h")
+with open(_hdr, "w") as f:
+    f.write('#define FW_VERSION "%s"\n' % _ver)

@@ -27,6 +27,9 @@ static const unsigned long STA_RETRY_MS = 120000;   // home network retry
 static const unsigned long PORTAL_TIMEOUT_S = 300;
 
 static bool apActive = false;
+static unsigned wifiDrops = 0;
+
+unsigned wifiDropCount() { return wifiDrops; }
 
 String apSsid() { return String(AP_SSID_PREFIX) + deviceSerial(); }
 
@@ -47,10 +50,32 @@ static void runSetupPortal() {
   // The library's debug output would print the portal password on serial.
   wifiManager.setDebugOutput(false);
   // Stay in the portal: do not drop back to the old network while the user is
-  // choosing a new one.
+  // choosing a new one. With this off, the library never joins the network
+  // the user saves either, so it leaves the portal on save (break after
+  // config) and the network is joined below.
   wifiManager.setTryConnectDuringConfigPortal(false);
+  wifiManager.setBreakAfterConfig(true);
   Serial.printf("Setup portal %s open for %lu s\n", SSID_AP, PORTAL_TIMEOUT_S);
   wifiManager.startConfigPortal(SSID_AP, settings.apPass);
+  String ssid = wifiManager.getConfiguredSTASSID();
+  if (ssid.length() == 0) {
+    return;  // timed out with nothing chosen
+  }
+  // Saved by the SDK (persistent) even if the password turns out wrong: the
+  // next boot then opens the ESP's own network, and "Reiniciar para
+  // configurar o Wi-Fi" brings the portal back.
+  Serial.printf("Joining %s\n", ssid.c_str());
+  WiFi.mode(WIFI_STA);
+  WiFi.persistent(true);
+  WiFi.begin(ssid.c_str(), wifiManager.getConfiguredSTAPassword().c_str());
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < STA_CONNECT_MS) {
+    delay(250);
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.printf("Could not join %s (wrong password?)\n", ssid.c_str());
+    ESP.restart();
+  }
 }
 
 static void startAccessPoint() {
@@ -71,6 +96,12 @@ static void stopAccessPoint() {
   WiFi.setAutoReconnect(true);
   apActive = false;
   Serial.println("Home network back: access point closed");
+}
+
+/** Erases the saved home network: the SDK keeps it outside LittleFS and
+ * EEPROM, so a flash of firmware or page does not touch it. */
+void wifiForgetNetwork() {
+  WiFi.disconnect(true);
 }
 
 /** Applies a new access point password at once if the AP is open. */
@@ -126,6 +157,9 @@ void wifiLoop() {
 
   bool staUp = WiFi.status() == WL_CONNECTED;
   if (staUp != staWasUp) {
+    if (staWasUp) {
+      wifiDrops++;
+    }
     staWasUp = staUp;
     staChangedAt = millis();
   }

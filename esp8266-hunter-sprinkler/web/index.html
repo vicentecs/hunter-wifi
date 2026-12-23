@@ -12,7 +12,7 @@
   --negative:#c4242a;--positive:#2e7d32;
   --r-card:8px;--r-ctl:6px;--gap:12px;--pad:20px;
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box;touch-action:manipulation} /* no double-tap zoom on iOS; pinch still works */
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--ground);color:var(--text);
   font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
@@ -23,7 +23,7 @@ input,select{font-size:16px}
 .brand{font-weight:600;font-size:16px;margin-right:auto}
 .brand small{font-weight:400;color:var(--muted);font-size:13px;margin-left:6px}
 .tabs{display:flex;gap:4px}
-.tabs a{padding:6px 12px;border-radius:var(--r-ctl);color:var(--muted);text-decoration:none;font-size:14px}
+.tabs a{display:inline-flex;align-items:center;min-height:44px;padding:6px 12px;border-radius:var(--r-ctl);color:var(--muted);text-decoration:none;font-size:14px}
 .tabs a[aria-current=page]{background:var(--raised);color:var(--text)}
 main{max-width:720px;margin:0 auto;padding:20px 16px 120px}
 h1{font-size:24px;font-weight:600;letter-spacing:-.01em;margin:0 0 4px}
@@ -42,7 +42,7 @@ h2{font-size:16px;font-weight:600;margin:0}
 .track{grid-column:1/-1;height:6px;background:var(--water-pale);border-radius:3px;margin-top:12px;overflow:hidden}
 .track i{display:block;height:100%;width:0;background:var(--water);transition:width .4s linear}
 /* controls */
-.btn{appearance:none;border:0;border-radius:var(--r-ctl);height:40px;padding:0 16px;cursor:pointer;
+.btn{appearance:none;border:0;border-radius:var(--r-ctl);height:44px;padding:0 16px;cursor:pointer;
   background:var(--raised);color:var(--text);font-weight:500;transition:transform .08s,background .15s}
 .btn:hover{background:#dde1dd}
 .btn:active{transform:scale(.97)}
@@ -56,9 +56,9 @@ h2{font-size:16px;font-weight:600;margin:0}
 #dur{display:grid;grid-template-columns:repeat(5,1fr)}
 #dur button,#dur input{min-width:0;width:100%;padding:0 4px;text-align:center}
 .seg button{appearance:none;border:1px solid var(--control);background:var(--surface);border-radius:var(--r-ctl);
-  min-width:52px;height:38px;padding:0 12px;cursor:pointer}
+  min-width:52px;height:44px;padding:0 12px;cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
-.seg input{width:84px;height:38px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;background:var(--surface)}
+.seg input{width:84px;height:44px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;background:var(--surface)}
 label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
 .zones{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:6px}
 .zones label{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;border-radius:var(--r-ctl);
@@ -75,17 +75,17 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
 .sen.off{background:#fbeeee;border-color:#f0cfd0}.sen.off #sen-state{color:var(--negative);font-weight:600}
 .clim{display:flex;gap:24px;align-items:baseline;flex-wrap:wrap}.clim b{font-size:26px;font-weight:600;letter-spacing:-.01em}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.check{display:flex;gap:10px;align-items:center;margin:0 0 14px;cursor:pointer}
+.check{display:flex;gap:10px;align-items:center;min-height:44px;margin:0 0 14px;cursor:pointer}
 .check input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
 .grid2{display:grid;grid-template-columns:2fr 1fr;gap:0 12px}
 .grid2.even{grid-template-columns:1fr 1fr}
 .netline{margin:0 0 16px}
 .field{display:grid;gap:6px;margin-bottom:14px}
-.field input,.field select{height:40px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;background:var(--surface);width:100%}
+.field input,.field select{height:44px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;background:var(--surface);width:100%}
 .names{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 .names div{display:flex;align-items:center;gap:8px}
 .names span{color:var(--muted);width:22px;text-align:right;flex:none}
-.names input{height:38px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;width:100%;background:var(--surface)}
+.names input{height:44px;border:1px solid var(--control);border-radius:var(--r-ctl);padding:0 10px;width:100%;background:var(--surface)}
 .toast{position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;top:12px;transform:translateY(-16px);opacity:0;visibility:hidden;transition:transform .2s,opacity .2s,visibility .2s;background:var(--accent);color:#fff;
   padding:10px 16px;border-radius:var(--r-ctl);z-index:9;box-shadow:0 6px 20px rgba(0,0,0,.18)} /* taste-skill-ignore: floating toast */
 .toast.show{transform:none;opacity:1;visibility:visible}
@@ -204,8 +204,14 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
     <p class="note" id="m-topics"></p>
   </section>
 
+  <section class="card" aria-labelledby="f-h">
+    <div class="head"><h2 id="f-h">Padrão de fábrica</h2></div>
+    <p class="note" style="margin:0 0 14px">Apaga tudo deste ESP: a rede Wi-Fi salva, a senha da rede própria, o MQTT, os acessórios e a suspensão de irrigação. O ESP reinicia e abre o portal WateringSystemAP. Os nomes das zonas e os programas ficam no navegador deste aparelho, não no ESP.</p>
+    <button class="btn danger" id="factory">Voltar ao padrão de fábrica</button>
+  </section>
+
   <section class="card" aria-labelledby="u-h">
-    <div class="head"><h2 id="u-h">Atualizar o ESP</h2></div>
+    <div class="head"><h2 id="u-h">Atualizar o ESP</h2><span id="u-now"></span></div>
     <div class="seg" role="group" aria-label="O que atualizar" id="u-kind" style="margin-bottom:14px">
       <button type="button" data-k="fw" aria-pressed="true">Firmware</button>
       <button type="button" data-k="fs">Arquivos da página</button>
@@ -231,7 +237,8 @@ function zname(n){return cfg.names[n]||('Zona '+n)}
 function hm(t){var d=new Date(t);return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)}
 var PL='ABCD';
 $('host').textContent=location.hostname;
-function showDevice(d){$('host').textContent='serial '+d.serial;document.title='Irrigação '+d.serial;
+function showDevice(d){$('host').textContent='serial '+d.serial+(d.fw?' · versão '+d.fw:'');document.title='Irrigação '+d.serial;
+  if(d.board)$('u-now').textContent=d.board+' · versão '+d.fw;
   $('m-topics').textContent='Tópicos: '+d.topic+'/zone/N e '+d.topic+'/program/N, com {"action":"start","time":10} ou {"action":"stop"}. Respostas em '+d.topic+'/result.'}
 
 /* toast */
@@ -348,6 +355,13 @@ $('ap-pass').addEventListener('input',function(){var n=this.value.length;$('ap-s
 $('ap-save').addEventListener('click',function(){var b=this;b.disabled=true;
   post('/api/config/ap',{pass:$('ap-pass').value}).then(function(){$('ap-pass').value='';toast('Senha da rede do ESP salva')})
   .catch(function(e){b.disabled=false;toast('Não salvou: '+e.message,true)})});
+$('factory').addEventListener('click',function(){var b=this;
+  if(!confirm('Apagar TODA a configuração deste ESP?\n\nSai a rede Wi-Fi salva, a senha da rede própria, o MQTT, os acessórios e a suspensão de irrigação. O ESP reinicia e abre o portal WateringSystemAP.\n\nNão dá para desfazer.'))return;
+  var r=prompt('Para confirmar, digite APAGAR (em maiúsculas):');
+  if(r!=='APAGAR'){toast('Nada foi apagado',true);return}
+  b.disabled=true;
+  post('/api/config/factory',{confirm:'APAGAR'}).then(function(){toast('Apagando. O ESP reinicia no portal WateringSystemAP.')})
+  .catch(function(e){b.disabled=false;toast('Não apagou: '+e.message,true)})});
 var portalArm=0;
 $('portal').addEventListener('click',function(){var b=this;
   if(!portalArm){b.className='btn danger';b.textContent='Confirmar: reiniciar agora';

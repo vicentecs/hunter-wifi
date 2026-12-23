@@ -9,5 +9,9 @@
 String deviceSerial();
 // "hunter-2aab": mDNS (.local) and DHCP host name.
 String deviceHostname();
+// Board name for the panel ("Wemos D1 mini", "ESP-01").
+const char *deviceBoard();
+// Firmware version: build time, "yy.mm.dd.hhmm".
+const char *firmwareVersion();
 
 #endif

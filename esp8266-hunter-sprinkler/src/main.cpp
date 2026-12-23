@@ -53,6 +53,7 @@ void loop() {
   // reboot both run from loop().
   wifiLoop();
   mqttLoop();
+  mqttStatsLoop();
   MDNS.update();
   otaLoop();
   sensorLoop();
